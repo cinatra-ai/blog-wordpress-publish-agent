@@ -29,6 +29,8 @@ import { manifest, node, oas, titles } from "./__tests__/oas-contract.mjs";
 
 const HTML_STEP = "write_post_html";
 const READ = "read_post_text";
+const TITLE_WRAP = "post_title_wrap";
+const TITLE = "post_title";
 const PUBLISH = "publish";
 // The name ends in "-skill" (singular): that is the product's rule for a skill extension
 // (its naming test accepts a folder that ends in "-skill", and every pinned skill extension
@@ -64,14 +66,18 @@ test("the package ships no skill of its own (red: a SKILL.md or a skills folder 
   expect(JSON.stringify(manifest)).not.toMatch(/SKILL\.md/);
 });
 
-test("the HTML step sits between the read of the approved words and the publish step, on the only way between them (red: another order, or a way round it)", () => {
+test("the HTML step sits between the read of the approved words (and the title step behind it) and the publish step, on the only way between them (red: another order, or a way round it)", () => {
   const order = (oas.nodes ?? []).map(refOf);
-  expect(order.indexOf(HTML_STEP)).toBe(order.indexOf(READ) + 1);
+  expect(order.indexOf(TITLE_WRAP)).toBe(order.indexOf(READ) + 1);
+  expect(order.indexOf(TITLE)).toBe(order.indexOf(TITLE_WRAP) + 1);
+  expect(order.indexOf(HTML_STEP)).toBe(order.indexOf(TITLE) + 1);
   expect(order.indexOf(PUBLISH)).toBe(order.indexOf(HTML_STEP) + 1);
   const edges = (oas.control_flow_connections ?? []).map((e) => `${refOf(e.from_node)}>${refOf(e.to_node)}`);
-  expect(edges).toContain(`${READ}>${HTML_STEP}`);
-  expect(edges).toContain(`${HTML_STEP}>${PUBLISH}`);
-  expect(edges).not.toContain(`${READ}>${PUBLISH}`);
+  expect(edges.filter((e) => e.startsWith(`${READ}>`))).toEqual([`${READ}>${TITLE_WRAP}`]);
+  expect(edges.filter((e) => e.startsWith(`${TITLE_WRAP}>`))).toEqual([`${TITLE_WRAP}>${TITLE}`]);
+  expect(edges.filter((e) => e.startsWith(`${TITLE}>`))).toEqual([`${TITLE}>${HTML_STEP}`]);
+  expect(edges.filter((e) => e.endsWith(`>${HTML_STEP}`))).toEqual([`${TITLE}>${HTML_STEP}`]);
+  expect(edges.filter((e) => e.endsWith(`>${PUBLISH}`))).toEqual([`${HTML_STEP}>${PUBLISH}`]);
 });
 
 test("the HTML step is a model step of this agent that the bridge can give its skill: agent_id, the model block, and no tool list (red: another agent id, no cinatra_llm, or a declared tool list that would remove the skill)", () => {

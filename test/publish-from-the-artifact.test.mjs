@@ -58,15 +58,20 @@ test("the artifact reference is what the person is asked for", () => {
   );
 });
 
-test("the words come from the revision the review APPROVED, read through the pack's declared tool", () => {
+test("the words come from the revision the review APPROVED, read through the host's own content read", () => {
   const read = node("read_post_text");
-  expect(read.data.tool, "the read runs the module this pack declares").toBe("extension_tool");
-  expect(read.data.input.name).toBe("approved_post_text");
-  expect(read.data.input.input.artifactId, "the artifact under review").toBe("{{ postArtifactId }}");
+  expect(read.data.tool, "the read is the host's content read, no package code").toBe("artifact_content_read");
+  expect(read.data.input.artifactId).toBe("{{ artifactId }}");
+  expect(read.data.input.representationRevisionId).toBe("{{ representationRevisionId }}");
+  const into = (input) =>
+    oas.data_flow_connections
+      .filter((e) => e.destination_node.$component_ref === "read_post_text" && e.destination_input === input)
+      .map((e) => `${e.source_node.$component_ref}.${e.source_output}`);
+  expect(into("artifactId"), "the artifact the review's answer names").toEqual(["review_answer_check.artifactId"]);
   expect(
-    read.data.input.input.reviewDecision,
+    into("representationRevisionId"),
     "the revision is the one the review's answer names, never the latest and never the start input",
-  ).toBe("{{ reviewDecision }}");
+  ).toEqual(["review_answer_check.representationRevisionId"]);
   expect(JSON.stringify(read.data)).not.toMatch(/postRepresentationRevisionId/);
   expect(read.metadata.cinatra.riskClass).toBe("read_only");
 });
@@ -321,7 +326,7 @@ test("a cut-short read is never published as the pinned revision", () => {
 // the read step answers the title as plain text (the record's own title, else
 // a leading `# ` heading, never a `## ` one), the card shows it in its own row,
 // and the publishing step takes it from there and from nowhere else.
-test("the page's title is the title the read step answers, shown in its own row of the publish card", () => {
+test("the page's title is the title the title step answers, shown in its own row of the publish card", () => {
   const publish = bridgeNode();
   const recipe = publish.data.system;
   const cardInputs = (publish.metadata.cinatra.publishRows ?? []).map((r) => r.input);
@@ -333,8 +338,8 @@ test("the page's title is the title the read step answers, shown in its own row 
   expect(cardInputs, "the card shows the title").toContain("postTitle");
   expect(cardInputs, "the card shows no copy of the words").not.toContain("postText");
   expect(
-    dataEdge("read_post_text", "title", "publish", "postTitle"),
-    "the shown title is the read step's answer, the same value the step sends",
+    dataEdge("post_title", "title", "publish", "postTitle"),
+    "the shown title is the title step's answer, the same value the step sends",
   ).toBeTruthy();
   expect(
     dataEdge("read_post_text", "text", "publish", "postText"),
@@ -363,7 +368,7 @@ test("the page's title is the title the read step answers, shown in its own row 
   );
 });
 
-test("the record read after the review reaches only the read step, never the publishing step (red: a record feeding the publish)", () => {
+test("the record read after the review reaches only the check of the review's answer, never the publishing step (red: a record feeding the publish)", () => {
   const refOf = (r) => r?.$component_ref;
   const edges = (oas.control_flow_connections ?? []).map((e) => [refOf(e.from_node), refOf(e.to_node)]);
   const after = new Set();
@@ -378,11 +383,11 @@ test("the record read after the review reaches only the read step, never the pub
   const fromRecord = (oas.data_flow_connections ?? [])
     .filter((e) => refOf(e.source_node) === "read_post_record")
     .map((e) => `${refOf(e.destination_node)}.${e.destination_input}`);
-  expect(fromRecord).toEqual(["read_post_text.postRecord"]);
+  expect(fromRecord).toEqual(["review_answer_wrap.postRecord"]);
   const intoPublish = (oas.data_flow_connections ?? [])
     .filter((e) => refOf(e.destination_node) === "publish")
     .map((e) => refOf(e.source_node));
-  for (const src of intoPublish) expect(["start", "read_post_text", "write_post_html"], src).toContain(src);
+  for (const src of intoPublish) expect(["start", "read_post_text", "post_title", "write_post_html"], src).toContain(src);
 });
 
 test("the page is published publicly — a draft has no address to write back", () => {
