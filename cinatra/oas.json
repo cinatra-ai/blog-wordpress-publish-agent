@@ -3,7 +3,7 @@
   "component_type": "Flow",
   "id": "blog-wordpress-publish-agent-flow",
   "name": "Blog WordPress Publish Agent",
-  "description": "Publishes the blog post ARTIFACT revision a person continued with to a connected WordPress site, and writes the site's address back onto that artifact. The flow takes an artifact reference (postArtifactId + postRepresentationRevisionId), never raw text and never a blog record: the review's projection step reads the artifact's record (artifacts_get) and a step reads the approved revision's words (artifact_content_read), both through the host's dependency-scoped artifact reads admitted by this package's declared @cinatra-ai/blog-post-artifact edge; the page's title is the post's own title, read from the artifact's record right behind the review, so a title changed while the review was open is the title that goes out (or, only when the post has none, a leading `# ` heading of the pinned words; never a `## ` section heading), which the publish card shows in its own row beside the words; before the words are read the run parks on a review of exactly that revision (an InputMessageNode marked metadata.cinatra.artifactReview.targetsInput), so the application's artifact review is decided earlier in the same run; the review's answer names the revision the person approved (that revision, or the successor a Regenerate made), and the read, the publish card and the publish take that revision from the answer, never the revision the run started with; the flow's own check behind the review (a template step, a jq extract step and a branch; the package ships no code) reads the answer first, and an answer that is not an approval of exactly one revision of the post under review ends the run there with one sentence that says why; after a refused review exactly one read-only read of the post's record still happens (the record read right behind the review), and nothing else is read: no content read follows, no publish card opens, the write-back never runs and nothing reaches the site; after that read a model step writes the approved words as the page's HTML by the rules of the blog-post-html skill (this package's one declared dependency of kind skill), and the publish card shows that HTML in its own row beside the title and the words; the application holds the run in front of the orchestration step, which is declared publishes: true, until a person decides on the application's own publish card, so nothing reaches the site before that decision; only after Publish does that step create the page, with exactly that HTML as its body, through the WordPress connector's own site catalogue (wordpress_site_tools_list + wordpress_site_tool_write); a second deterministic step merges the address onto the artifact's data through objects_update. The publish returns a receipt, never a new artifact.",
+  "description": "Publishes the blog post ARTIFACT revision a person continued with to a connected WordPress site, and writes the site's address back onto that artifact. The flow takes an artifact reference (postArtifactId + postRepresentationRevisionId), never raw text and never a blog record: the review's projection step reads the artifact's record (artifacts_get) and a step reads the approved revision's words (artifact_content_read), both through the host's dependency-scoped artifact reads admitted by this package's declared @cinatra-ai/blog-post-artifact edge; the page's title is the post's own title, read from the artifact's record right behind the review, so a title changed while the review was open is the title that goes out (or, only when the post has none, a leading `# ` heading of the pinned words; never a `## ` section heading), which the publish card shows in its own row beside the words; before the words are read the run parks on a review of exactly that revision (an InputMessageNode marked metadata.cinatra.artifactReview.targetsInput), so the application's artifact review is decided earlier in the same run; the review's answer names the revision the person approved (that revision, or the successor a Regenerate made), and the read, the publish card and the publish take that revision from the answer, never the revision the run started with; the flow's own check behind the review (a template step, a jq extract step and a branch; the package ships no code) reads the answer first, and an answer that is not an approval of exactly one revision of the post under review fails the run there with one sentence that says why (the host's run_refuse); after a refused review exactly one read-only read of the post's record still happens (the record read right behind the review), and nothing else is read: no content read follows, no publish card opens, the write-back never runs and nothing reaches the site; after that read a model step writes the approved words as the page's HTML by the rules of the blog-post-html skill (this package's one declared dependency of kind skill), and the publish card shows that HTML in its own row beside the title and the words; the application holds the run in front of the orchestration step, which is declared publishes: true, until a person decides on the application's own publish card, so nothing reaches the site before that decision; only after Publish does that step create the page, with exactly that HTML as its body, through the WordPress connector's own site catalogue (wordpress_site_tools_list + wordpress_site_tool_write); a second deterministic step merges the address onto the artifact's data through objects_update. The publish returns a receipt, never a new artifact.",
   "metadata": {
     "cinatra": {
       "type": "flow",
@@ -90,16 +90,31 @@
       "$component_ref": "review_answer_branch"
     },
     {
+      "$component_ref": "refuse_review_not_approved"
+    },
+    {
       "$component_ref": "review_not_approved"
+    },
+    {
+      "$component_ref": "refuse_review_approved_other_artifact"
     },
     {
       "$component_ref": "review_approved_other_artifact"
     },
     {
+      "$component_ref": "refuse_post_under_review_missing"
+    },
+    {
       "$component_ref": "post_under_review_missing"
     },
     {
+      "$component_ref": "refuse_post_record_missing"
+    },
+    {
       "$component_ref": "post_record_missing"
+    },
+    {
+      "$component_ref": "refuse_review_names_no_revision"
     },
     {
       "$component_ref": "review_names_no_revision"
@@ -200,55 +215,105 @@
     },
     {
       "component_type": "ControlFlowEdge",
-      "name": "review_answer_branch_not-approved_to_review_not_approved",
+      "name": "review_answer_branch_not-approved_to_refuse_review_not_approved",
       "from_node": {
         "$component_ref": "review_answer_branch"
       },
       "from_branch": "not-approved",
+      "to_node": {
+        "$component_ref": "refuse_review_not_approved"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "refuse_review_not_approved_to_review_not_approved",
+      "from_node": {
+        "$component_ref": "refuse_review_not_approved"
+      },
       "to_node": {
         "$component_ref": "review_not_approved"
       }
     },
     {
       "component_type": "ControlFlowEdge",
-      "name": "review_answer_branch_other-artifact_to_review_approved_other_artifact",
+      "name": "review_answer_branch_other-artifact_to_refuse_review_approved_other_artifact",
       "from_node": {
         "$component_ref": "review_answer_branch"
       },
       "from_branch": "other-artifact",
+      "to_node": {
+        "$component_ref": "refuse_review_approved_other_artifact"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "refuse_review_approved_other_artifact_to_review_approved_other_artifact",
+      "from_node": {
+        "$component_ref": "refuse_review_approved_other_artifact"
+      },
       "to_node": {
         "$component_ref": "review_approved_other_artifact"
       }
     },
     {
       "component_type": "ControlFlowEdge",
-      "name": "review_answer_branch_no-artifact_to_post_under_review_missing",
+      "name": "review_answer_branch_no-artifact_to_refuse_post_under_review_missing",
       "from_node": {
         "$component_ref": "review_answer_branch"
       },
       "from_branch": "no-artifact",
+      "to_node": {
+        "$component_ref": "refuse_post_under_review_missing"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "refuse_post_under_review_missing_to_post_under_review_missing",
+      "from_node": {
+        "$component_ref": "refuse_post_under_review_missing"
+      },
       "to_node": {
         "$component_ref": "post_under_review_missing"
       }
     },
     {
       "component_type": "ControlFlowEdge",
-      "name": "review_answer_branch_no-record_to_post_record_missing",
+      "name": "review_answer_branch_no-record_to_refuse_post_record_missing",
       "from_node": {
         "$component_ref": "review_answer_branch"
       },
       "from_branch": "no-record",
+      "to_node": {
+        "$component_ref": "refuse_post_record_missing"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "refuse_post_record_missing_to_post_record_missing",
+      "from_node": {
+        "$component_ref": "refuse_post_record_missing"
+      },
       "to_node": {
         "$component_ref": "post_record_missing"
       }
     },
     {
       "component_type": "ControlFlowEdge",
-      "name": "review_answer_branch_default_to_review_names_no_revision",
+      "name": "review_answer_branch_default_to_refuse_review_names_no_revision",
       "from_node": {
         "$component_ref": "review_answer_branch"
       },
       "from_branch": "default",
+      "to_node": {
+        "$component_ref": "refuse_review_names_no_revision"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "refuse_review_names_no_revision_to_review_names_no_revision",
+      "from_node": {
+        "$component_ref": "refuse_review_names_no_revision"
+      },
       "to_node": {
         "$component_ref": "review_names_no_revision"
       }
@@ -679,6 +744,66 @@
     },
     {
       "component_type": "DataFlowEdge",
+      "name": "start_cinatra_run_id_to_refuse_review_not_approved_cinatra_run_id",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "cinatra_run_id",
+      "destination_node": {
+        "$component_ref": "refuse_review_not_approved"
+      },
+      "destination_input": "cinatra_run_id"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_cinatra_run_id_to_refuse_review_approved_other_artifact_cinatra_run_id",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "cinatra_run_id",
+      "destination_node": {
+        "$component_ref": "refuse_review_approved_other_artifact"
+      },
+      "destination_input": "cinatra_run_id"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_cinatra_run_id_to_refuse_post_under_review_missing_cinatra_run_id",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "cinatra_run_id",
+      "destination_node": {
+        "$component_ref": "refuse_post_under_review_missing"
+      },
+      "destination_input": "cinatra_run_id"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_cinatra_run_id_to_refuse_post_record_missing_cinatra_run_id",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "cinatra_run_id",
+      "destination_node": {
+        "$component_ref": "refuse_post_record_missing"
+      },
+      "destination_input": "cinatra_run_id"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_cinatra_run_id_to_refuse_review_names_no_revision_cinatra_run_id",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "cinatra_run_id",
+      "destination_node": {
+        "$component_ref": "refuse_review_names_no_revision"
+      },
+      "destination_input": "cinatra_run_id"
+    },
+    {
+      "component_type": "DataFlowEdge",
       "name": "publish_addressPatch_to_write_address_addressPatch",
       "source_node": {
         "$component_ref": "publish"
@@ -1033,7 +1158,7 @@
         "cinatra": {
           "riskClass": "read_only",
           "requiresApproval": false,
-          "description": "approved goes on to the read of the approved revision; every other verdict ends the run with one sentence a person can read, before any content read, card, write-back or site call."
+          "description": "approved goes on to the read of the approved revision; every other verdict fails the run with one sentence a person can read (a run_refuse step, its closing message behind it as the fallback), before any content read, card, write-back or site call."
         }
       },
       "inputs": [
@@ -1059,6 +1184,36 @@
         "no-record": "no-record"
       }
     },
+    "refuse_review_not_approved": {
+      "component_type": "ApiNode",
+      "id": "refuse_review_not_approved",
+      "name": "The run fails with the refusal's sentence",
+      "url": "{{CINATRA_BASE_URL}}/api/agents/passthrough",
+      "http_method": "POST",
+      "data": {
+        "tool": "run_refuse",
+        "input": {
+          "sentence": "The review of the post was not approved, so nothing is published."
+        },
+        "agent_run_id": "{{ cinatra_run_id }}"
+      },
+      "inputs": [
+        {
+          "title": "cinatra_run_id",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [],
+      "metadata": {
+        "cinatra": {
+          "riskClass": "read_only",
+          "requiresApproval": false,
+          "packageName": "@cinatra-ai/blog-wordpress-publish-agent",
+          "description": "Fails the run with this branch's one sentence through the host's run_refuse: the host answers it as it answers a tool module's refusal (403 with the sentence), so this step raises and the run ends FAILED with the sentence; it reads and writes nothing. The closing message behind it shows the same sentence and is reached only if the call ever answers success, so the run still ends with the refusal and nothing is read, written or published. On a host without run_refuse the call is refused as not on the allowlist, which fails the run too."
+        }
+      }
+    },
     "review_not_approved": {
       "component_type": "OutputMessageNode",
       "id": "review_not_approved",
@@ -1068,6 +1223,36 @@
       "metadata": {
         "cinatra": {
           "purpose": "plain-language-ending-of-a-review-that-approved-no-revision"
+        }
+      }
+    },
+    "refuse_review_approved_other_artifact": {
+      "component_type": "ApiNode",
+      "id": "refuse_review_approved_other_artifact",
+      "name": "The run fails with the refusal's sentence",
+      "url": "{{CINATRA_BASE_URL}}/api/agents/passthrough",
+      "http_method": "POST",
+      "data": {
+        "tool": "run_refuse",
+        "input": {
+          "sentence": "The review approved an artifact other than the post under review, so nothing is published."
+        },
+        "agent_run_id": "{{ cinatra_run_id }}"
+      },
+      "inputs": [
+        {
+          "title": "cinatra_run_id",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [],
+      "metadata": {
+        "cinatra": {
+          "riskClass": "read_only",
+          "requiresApproval": false,
+          "packageName": "@cinatra-ai/blog-wordpress-publish-agent",
+          "description": "Fails the run with this branch's one sentence through the host's run_refuse: the host answers it as it answers a tool module's refusal (403 with the sentence), so this step raises and the run ends FAILED with the sentence; it reads and writes nothing. The closing message behind it shows the same sentence and is reached only if the call ever answers success, so the run still ends with the refusal and nothing is read, written or published. On a host without run_refuse the call is refused as not on the allowlist, which fails the run too."
         }
       }
     },
@@ -1083,6 +1268,36 @@
         }
       }
     },
+    "refuse_post_under_review_missing": {
+      "component_type": "ApiNode",
+      "id": "refuse_post_under_review_missing",
+      "name": "The run fails with the refusal's sentence",
+      "url": "{{CINATRA_BASE_URL}}/api/agents/passthrough",
+      "http_method": "POST",
+      "data": {
+        "tool": "run_refuse",
+        "input": {
+          "sentence": "The post under review did not reach this step, so nothing is published; start the run again."
+        },
+        "agent_run_id": "{{ cinatra_run_id }}"
+      },
+      "inputs": [
+        {
+          "title": "cinatra_run_id",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [],
+      "metadata": {
+        "cinatra": {
+          "riskClass": "read_only",
+          "requiresApproval": false,
+          "packageName": "@cinatra-ai/blog-wordpress-publish-agent",
+          "description": "Fails the run with this branch's one sentence through the host's run_refuse: the host answers it as it answers a tool module's refusal (403 with the sentence), so this step raises and the run ends FAILED with the sentence; it reads and writes nothing. The closing message behind it shows the same sentence and is reached only if the call ever answers success, so the run still ends with the refusal and nothing is read, written or published. On a host without run_refuse the call is refused as not on the allowlist, which fails the run too."
+        }
+      }
+    },
     "post_under_review_missing": {
       "component_type": "OutputMessageNode",
       "id": "post_under_review_missing",
@@ -1095,6 +1310,36 @@
         }
       }
     },
+    "refuse_post_record_missing": {
+      "component_type": "ApiNode",
+      "id": "refuse_post_record_missing",
+      "name": "The run fails with the refusal's sentence",
+      "url": "{{CINATRA_BASE_URL}}/api/agents/passthrough",
+      "http_method": "POST",
+      "data": {
+        "tool": "run_refuse",
+        "input": {
+          "sentence": "The post's record could not be read after the review, so nothing is published; start the run again."
+        },
+        "agent_run_id": "{{ cinatra_run_id }}"
+      },
+      "inputs": [
+        {
+          "title": "cinatra_run_id",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [],
+      "metadata": {
+        "cinatra": {
+          "riskClass": "read_only",
+          "requiresApproval": false,
+          "packageName": "@cinatra-ai/blog-wordpress-publish-agent",
+          "description": "Fails the run with this branch's one sentence through the host's run_refuse: the host answers it as it answers a tool module's refusal (403 with the sentence), so this step raises and the run ends FAILED with the sentence; it reads and writes nothing. The closing message behind it shows the same sentence and is reached only if the call ever answers success, so the run still ends with the refusal and nothing is read, written or published. On a host without run_refuse the call is refused as not on the allowlist, which fails the run too."
+        }
+      }
+    },
     "post_record_missing": {
       "component_type": "OutputMessageNode",
       "id": "post_record_missing",
@@ -1104,6 +1349,36 @@
       "metadata": {
         "cinatra": {
           "purpose": "plain-language-ending-of-a-review-that-approved-no-revision"
+        }
+      }
+    },
+    "refuse_review_names_no_revision": {
+      "component_type": "ApiNode",
+      "id": "refuse_review_names_no_revision",
+      "name": "The run fails with the refusal's sentence",
+      "url": "{{CINATRA_BASE_URL}}/api/agents/passthrough",
+      "http_method": "POST",
+      "data": {
+        "tool": "run_refuse",
+        "input": {
+          "sentence": "The review's answer names no approved revision of the post, so nothing is published."
+        },
+        "agent_run_id": "{{ cinatra_run_id }}"
+      },
+      "inputs": [
+        {
+          "title": "cinatra_run_id",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [],
+      "metadata": {
+        "cinatra": {
+          "riskClass": "read_only",
+          "requiresApproval": false,
+          "packageName": "@cinatra-ai/blog-wordpress-publish-agent",
+          "description": "Fails the run with this branch's one sentence through the host's run_refuse: the host answers it as it answers a tool module's refusal (403 with the sentence), so this step raises and the run ends FAILED with the sentence; it reads and writes nothing. The closing message behind it shows the same sentence and is reached only if the call ever answers success, so the run still ends with the refusal and nothing is read, written or published. On a host without run_refuse the call is refused as not on the allowlist, which fails the run too."
         }
       }
     },

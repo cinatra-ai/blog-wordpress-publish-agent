@@ -71,6 +71,10 @@
         "requirement": "required"
       },
       {
+        "primitive": "run_refuse",
+        "requirement": "optional"
+      },
+      {
         "primitive": "objects_update",
         "requirement": "required"
       },
