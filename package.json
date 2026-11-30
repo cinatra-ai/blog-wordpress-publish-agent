@@ -83,12 +83,6 @@
         "requirement": "required"
       }
     ],
-    "tools": [
-      {
-        "name": "approved_post_text",
-        "module": "./cinatra/tools/approved-post-text.mjs"
-      }
-    ],
     "packageType": "agent",
     "manifestVersion": 1,
     "sourceTemplateId": "blog-wordpress-publish-agent-flow",

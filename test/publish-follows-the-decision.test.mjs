@@ -8,9 +8,11 @@
 // package.json:
 //
 //   1. The page is created in one step only, and that step is reached only
-//      through the steps in front of it. No step is a way round it, no step
-//      branches, no other step names a tool of the WordPress connector, and no
-//      step names a tool the platform holds for a decision by its name.
+//      through the steps in front of it. No step is a way round it; the one
+//      step that branches is the check of the review's answer, in front of the
+//      read of the words, and its other branches only end the run; no other
+//      step names a tool of the WordPress connector, and no step names a tool
+//      the platform holds for a decision by its name.
 //   2. The person's decision stands in front of the page, in the form the pack
 //      holds it: either the step declares that it publishes and the
 //      application asks on its own card before the step runs, or the step's
@@ -62,12 +64,40 @@ const START = "start";
 const GATHER_REVIEW = "gather_review_target";
 const REVIEW = "review_post";
 const READ_RECORD = "read_post_record";
+const ANSWER_WRAP = "review_answer_wrap";
+const ANSWER_CHECK = "review_answer_check";
+const ANSWER_BRANCH = "review_answer_branch";
 const READ_TEXT = "read_post_text";
+const TITLE_WRAP = "post_title_wrap";
+const TITLE = "post_title";
 const WRITE_HTML = "write_post_html";
 const PUBLISH = "publish";
 const WRITE_BACK = "write_address";
 const END = "end";
-const CHAIN = [START, GATHER_REVIEW, REVIEW, READ_RECORD, READ_TEXT, WRITE_HTML, PUBLISH, WRITE_BACK, END];
+const CHAIN = [
+  START,
+  GATHER_REVIEW,
+  REVIEW,
+  READ_RECORD,
+  ANSWER_WRAP,
+  ANSWER_CHECK,
+  ANSWER_BRANCH,
+  READ_TEXT,
+  TITLE_WRAP,
+  TITLE,
+  WRITE_HTML,
+  PUBLISH,
+  WRITE_BACK,
+  END,
+];
+// The closing messages of a review that approved no revision: each ends the run.
+const ENDINGS = [
+  "review_not_approved",
+  "review_approved_other_artifact",
+  "post_under_review_missing",
+  "post_record_missing",
+  "review_names_no_revision",
+];
 
 // The tools of the WordPress connector the publish step names, and no other step.
 const SITE_TOOLS = ["wordpress_site_tool_write", "wordpress_site_tools_list"];
@@ -128,16 +158,31 @@ const publish = steps[PUBLISH];
 // 1. One step creates the page, and it is reached only through the steps in front of it
 // ---------------------------------------------------------------------------
 
-test("the flow is the one chain of steps this suite names, with no branch and no nested flow (red: a step added or removed, an edge around the publish step, a branching step, a nested flow or a second pause)", () => {
+test("the flow is the one chain of steps this suite names, whose one branch (the check of the review's answer) only ends the run, with no nested flow (red: a step added or removed, an edge around the publish step, another branching step or branch, a nested flow or a second pause)", () => {
   const nodeIds = (oas.nodes ?? []).map(refOf);
-  expect([...nodeIds].sort()).toEqual([...CHAIN].sort());
-  expect(Object.keys(steps).sort()).toEqual([...CHAIN].sort());
+  expect([...nodeIds].sort()).toEqual([...CHAIN, ...ENDINGS].sort());
+  expect(Object.keys(steps).sort()).toEqual([...CHAIN, ...ENDINGS].sort());
   expect(refOf(oas.start_node)).toBe(START);
-  expect(edges.map((e) => `${e.from}>${e.to}`)).toEqual(CHAIN.slice(1).map((id, i) => `${CHAIN[i]}>${id}`));
-  expect(edges.filter((e) => e.branch !== undefined)).toEqual([]);
-  const odd = Object.values(steps).filter((c) =>
-    ["BranchingNode", "FlowNode", "Flow", "ParallelFlowNode"].includes(c.component_type),
-  );
+  const chainEdges = edges.filter((e) => !ENDINGS.includes(e.to) && !ENDINGS.includes(e.from));
+  expect(chainEdges.map((e) => `${e.from}>${e.to}`)).toEqual(CHAIN.slice(1).map((id, i) => `${CHAIN[i]}>${id}`));
+  expect(chainEdges.filter((e) => e.branch !== undefined)).toEqual([
+    { from: ANSWER_BRANCH, to: READ_TEXT, branch: "approved" },
+  ]);
+  // Every other branch of the check goes to a closing message, and each closing
+  // message goes only to the end.
+  expect(outOf(ANSWER_BRANCH).filter((e) => e.to !== READ_TEXT).map((e) => e.to).sort()).toEqual([...ENDINGS].sort());
+  for (const id of ENDINGS) {
+    expect(steps[id].component_type, id).toBe("OutputMessageNode");
+    expect(into(id).map((e) => e.from), id).toEqual([ANSWER_BRANCH]);
+    expect(outOf(id), id).toEqual([{ from: id, to: END, branch: undefined }]);
+  }
+  expect(
+    Object.entries(steps)
+      .filter(([, c]) => c.component_type === "BranchingNode")
+      .map(([id]) => id),
+    "the one branching step",
+  ).toEqual([ANSWER_BRANCH]);
+  const odd = Object.values(steps).filter((c) => ["FlowNode", "Flow", "ParallelFlowNode"].includes(c.component_type));
   expect(odd).toEqual([]);
   // The one pause is the review in front of the read (review-before-publish.test.mjs).
   expect(
@@ -147,9 +192,11 @@ test("the flow is the one chain of steps this suite names, with no branch and no
   expect(steps[END].component_type).toBe("EndNode");
 });
 
-test("the publish step is reached only from the HTML step, which is reached only from the read of the pinned words; the two are the only model steps, and only the publish step writes (red: a second way into the publish step, a third model step, or a writing HTML step)", () => {
+test("the publish step is reached only from the HTML step, which is reached only through the read of the pinned words and the title step behind it; the two are the only model steps, and only the publish step writes (red: a second way into the publish step, a third model step, or a writing HTML step)", () => {
   expect(into(PUBLISH).map((e) => e.from)).toEqual([WRITE_HTML]);
-  expect(into(WRITE_HTML).map((e) => e.from)).toEqual([READ_TEXT]);
+  expect(into(WRITE_HTML).map((e) => e.from)).toEqual([TITLE]);
+  expect(into(TITLE).map((e) => e.from)).toEqual([TITLE_WRAP]);
+  expect(into(TITLE_WRAP).map((e) => e.from)).toEqual([READ_TEXT]);
   expect(outOf(WRITE_HTML).map((e) => e.to)).toEqual([PUBLISH]);
   expect(outOf(PUBLISH).map((e) => e.to)).toEqual([WRITE_BACK]);
   expect(apiSteps().filter(([, c]) => isModelStep(c)).map(([id]) => id).sort()).toEqual([PUBLISH, WRITE_HTML].sort());
@@ -167,7 +214,7 @@ test("only the publish step names a tool of the WordPress connector, and it name
   }
 });
 
-test("the steps around the publish step are the host's own reads, the read of the approved revision through the pack's declared tool, and the write-back, none of them a send or a publish (red: another tool or another passthrough step)", () => {
+test("the steps around the publish step are the host's own reads (the read of the approved revision included) and the write-back, none of them a send or a publish, and no step runs package code (red: another tool or another passthrough step)", () => {
   const tools = Object.fromEntries(
     apiSteps()
       .filter(([, c]) => !isModelStep(c))
@@ -176,20 +223,19 @@ test("the steps around the publish step are the host's own reads, the read of th
   expect(tools).toEqual({
     [GATHER_REVIEW]: "artifacts_get",
     [READ_RECORD]: "artifacts_get",
-    [READ_TEXT]: "extension_tool",
+    [READ_TEXT]: "artifact_content_read",
     [WRITE_BACK]: "objects_update",
   });
   for (const id of [GATHER_REVIEW, READ_RECORD, READ_TEXT]) {
     expect(steps[id].metadata.cinatra.riskClass).toBe("read_only");
   }
-  expect(steps[READ_TEXT].data.input.name).toBe("approved_post_text");
-  // The read of the words is the flow's one step that runs the pack's code (the
-  // product's recorded list of such steps holds it alone, and only shrinks).
+  // No step runs the pack's code: the pack declares no tool module, and the
+  // check of the review's answer is made of flow steps.
   expect(
     Object.entries(steps).filter(([, c]) => c.data?.tool === "extension_tool").map(([id]) => id),
-    "one step runs the pack's code",
-  ).toEqual([READ_TEXT]);
-  expect(Object.hasOwn(steps[READ_TEXT].data.input.input, "checkOnly")).toBe(false);
+    "no step runs package code",
+  ).toEqual([]);
+  expect(Object.hasOwn(manifest.cinatra, "tools"), "no tool module is declared").toBe(false);
 });
 
 // ---------------------------------------------------------------------------

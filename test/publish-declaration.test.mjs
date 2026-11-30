@@ -166,8 +166,11 @@ test("the publishing step has no input that carries the full text of the post (r
   expect(fromTheWords.map((e) => `${e.source_output}>${e.destination_input}`).sort()).toEqual([
     "artifactId>postArtifactId",
     "representationRevisionId>postRepresentationRevisionId",
-    "title>postTitle",
     "truncated>truncated",
+  ]);
+  const titleInto = oas.data_flow_connections.filter((e) => e.destination_node.$component_ref === "publish" && e.destination_input === "postTitle");
+  expect(titleInto.map((e) => `${e.source_node.$component_ref}.${e.source_output}`), "the title is the title step's answer").toEqual([
+    "post_title.title",
   ]);
   expect(JSON.stringify(node("publish").data)).not.toMatch(/postText/);
 });
