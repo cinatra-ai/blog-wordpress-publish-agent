@@ -4,7 +4,7 @@ Publish a blog post to your WordPress site from the post itself, in the exact ve
 
 To use this agent, connect a WordPress site to your Cinatra workspace via the marketplace. Then trigger the agent with three required inputs: `postArtifactId` (the blog post), `postRepresentationRevisionId` (the version you continued with) and `instanceId` (the connected site).
 
-The run stops twice. First, Cinatra reviews that version. Then the publish card waits for your decision. Only the version the review approved is published: your version, or the new one a Regenerate made and you approved. If the review approves no version, the run stops and says why, after one more read-only read of the post's record (a failed read ends the run with its own error). Nothing else is read, no card opens, nothing is published.
+The run stops twice. First, Cinatra reviews that version. Then the publish card waits for your decision. Only the version the review approved is published: your version, or the new one a Regenerate made and you approved. If the review approves no version, the run fails and says why, after one more read-only read of the post's record (a failed read ends the run with its own error). Nothing else is read, no card opens, nothing is published.
 
 After Publish, the agent creates a public page and writes its address onto the post as `wordpressPublishedUrl`. It also writes the site's id for the page (`wordpressPublishedExternalId`) and the published version (`wordpressPublishedRevisionId`). It returns `publishedUrl`, `publishedExternalId` and `approved`, and creates no new document.
 
