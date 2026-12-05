@@ -1,7 +1,7 @@
 {
   "$comment": "Named, versioned machine-verification suite for cinatra-ai/blog-wordpress-publish-agent — the gate-arm half of the truthful verification-record model (the Truthful Attribution protocol §4). The truthful-attribution-gate reads THIS file at the merged SHA (authoritative, no TOCTOU) when a merge record carries a Gate-suite arm: the cited suiteId@version must equal this file's, the Accountable trailer must equal accountable{github,name,email}, and every requiredContexts entry must have concluded success on the reviewed head. The four pinned entries are exactly the contexts this repository's main ruleset requires, each naming the reusable workflow it calls and the sha this repository's OWN caller pins — read from .github/workflows/, never carried over from another repository. The truthful-attribution-gate entry carries callerPath, allowedEvents and the workflow/pinned pair of the engine the caller's uses: line (.github/workflows/truthful-attribution-gate.yml, itself a high-risk path) pins, 7c767fe7fabc5e4fb93e2142987a2b2dff502014; the caller, its ref input and this row move together in one commit. highRiskPaths EXTENDS the central cinatra-ai/ci defaults (the gate verifies the effective set is a superset); this repository ships no release or publish script of its own — its release workflow lives under .github/**, which is already listed. High-risk changes (this file is itself one — see **/gate-suite.json) require the HUMAN arm at tier=maintainer; the gate arm alone is rejected, so this file's birth carries a maintainer Reviewed-by, not a self-blessing gate arm. lastAuditedAt + auditEvidence are the §4 monthly-audit record; the Accountable engineer re-audits monthly and bumps BOTH coupled in one commit (the gate warns >35d, fails the gate arm >65d; the human arm is always still available).",
   "suiteId": "blog-wordpress-publish-agent-core",
-  "version": "2026.11.1",
+  "version": "2026.12.1",
   "accountable": {
     "name": "Sandro Groganz",
     "email": "sandro@cinatra.ai",
@@ -27,6 +27,16 @@
       "context": "secret-scan-gate / secret-scan-gate",
       "workflow": "cinatra-ai/ci/.github/workflows/secret-scan-gate.yml",
       "pinned": "a8677e50ba02fcb11929e94c70fb5ba96a8ea3ae"
+    },
+    {
+      "context": "extension-conformance-gate / extension-conformance-gate",
+      "workflow": "cinatra-ai/cinatra/.github/workflows/extension-conformance-gate-reusable.yml",
+      "pinned": "7ac1f2bb5c8f902f54622cd94760fbb3fd1aeafe",
+      "callerPath": ".github/workflows/extension-conformance-gate.yml",
+      "allowedEvents": [
+        "pull_request",
+        "push"
+      ]
     },
     {
       "context": "truthful-attribution-gate / truthful-attribution-gate",
