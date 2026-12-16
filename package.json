@@ -11,14 +11,10 @@
     "cinatra"
   ],
   "peerDependencies": {
-    "@cinatra-ai/sdk-extensions": "*",
-    "@cinatra-ai/sdk-ui": "*"
+    "@cinatra-ai/sdk-extensions": "*"
   },
   "peerDependenciesMeta": {
     "@cinatra-ai/sdk-extensions": {
-      "optional": true
-    },
-    "@cinatra-ai/sdk-ui": {
       "optional": true
     }
   },
