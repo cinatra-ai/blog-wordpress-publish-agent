@@ -197,6 +197,17 @@ test("the publishing step has no input that carries the full text of the post (r
 // Until then, a run parked at the former screen before this version shows "no
 // renderer configured" in the application. That state already exists on the
 // application's main for every retired id, and this package cannot change it.
+test("the pack declares no UI package it has no screen for", () => {
+  // No renderer ships, so nothing imports the host's UI kit.
+  const declared = [
+    ...Object.keys(manifest.peerDependencies ?? {}),
+    ...Object.keys(manifest.peerDependenciesMeta ?? {}),
+    ...Object.keys(manifest.dependencies ?? {}),
+    ...Object.keys(manifest.devDependencies ?? {}),
+  ];
+  expect(declared).not.toContain("@cinatra-ai/sdk-ui");
+});
+
 test("the pack keeps no confirmation of its own in front of the publishing step", () => {
   const rootCinatra = cinatraOf(oas);
   expect(has(rootCinatra, "hitlScreens"), "the flow root lists no screen").toBe(false);
