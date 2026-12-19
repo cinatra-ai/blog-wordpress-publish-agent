@@ -3,7 +3,7 @@
   "component_type": "Flow",
   "id": "blog-wordpress-publish-agent-flow",
   "name": "Blog WordPress Publish Agent",
-  "description": "Publishes the blog post ARTIFACT revision a person continued with to a connected WordPress site, and writes the site's address back onto that artifact. The flow takes an artifact reference (postArtifactId + postRepresentationRevisionId), never raw text and never a blog record: the review's projection step reads the artifact's record (artifacts_get) and a step reads the approved revision's words (artifact_content_read), both through the host's dependency-scoped artifact reads admitted by this package's declared @cinatra-ai/blog-post-artifact edge; the page's title is the post's own title, read from the artifact's record right behind the review, so a title changed while the review was open is the title that goes out (or, only when the post has none, a leading `# ` heading of the pinned words; never a `## ` section heading), which the publish card shows in its own row beside the words; before the words are read the run parks on a review of exactly that revision (an InputMessageNode marked metadata.cinatra.artifactReview.targetsInput), so the application's artifact review is decided earlier in the same run; the review's answer names the revision the person approved (that revision, or the successor a Regenerate made), and the read, the publish card and the publish take that revision from the answer, never the revision the run started with; the flow's own check behind the review (a template step, a jq extract step and a branch; the package ships no code) reads the answer first, and an answer that is not an approval of exactly one revision of the post under review fails the run there with one sentence that says why (the host's run_refuse); after a refused review exactly one read-only read of the post's record still happens (the record read right behind the review), and nothing else is read: no content read follows, no publish card opens, the write-back never runs and nothing reaches the site; after that read a model step writes the approved words as the page's HTML by the rules of the blog-post-html skill (this package's one declared dependency of kind skill), and the publish card shows that HTML in its own row beside the title and the words; two steps reach the site, each declared publishes: true, so the application holds the run in front of each until a person decides on its own publish card, and nothing reaches the site before the first decision: after Publish on the first card (title and HTML) the create_draft step creates the post AS A DRAFT, with exactly that HTML as its body, the state the application's former WordPress publishing created a post in; making it public is the person's separate, explicit decision on the second card (title, the draft's id and address): only after Publish there does the publish step set the draft's status to publish, and a decline leaves the post a draft; both steps use only the WordPress connector's own site catalogue (wordpress_site_tools_list + wordpress_site_tool_write); a draft that was not created fails the run with one sentence and opens no second card; a deterministic step behind the publish step merges the public address onto the artifact's data through objects_update. The publish returns a receipt, never a new artifact.",
+  "description": "Publishes the blog post ARTIFACT revision a person continued with to a connected WordPress site, and writes the site's address back onto that artifact. The flow takes an artifact reference (postArtifactId + postRepresentationRevisionId), never raw text and never a blog record: the review's projection step reads the artifact's record (artifacts_get) and a step reads the approved revision's words (artifact_content_read), both through the host's dependency-scoped artifact reads admitted by this package's declared @cinatra-ai/blog-post-artifact edge; the page's title is the post's own title, read from the artifact's record right behind the review, so a title changed while the review was open is the title that goes out (or, only when the post has none, a leading `# ` heading of the pinned words; never a `## ` section heading), which the publish card shows in its own row beside the words; before the words are read the run parks on a review of exactly that revision (an InputMessageNode marked metadata.cinatra.artifactReview.targetsInput), so the application's artifact review is decided earlier in the same run; the review's answer names the revision the person approved (that revision, or the successor a Regenerate made), and the read, the publish card and the publish take that revision from the answer, never the revision the run started with; the flow's own check behind the review (a template step, a jq extract step and a branch; the package ships no code) reads the answer first, and an answer that is not an approval of exactly one revision of the post under review fails the run there with one sentence that says why (the host's run_refuse); after a refused review exactly one read-only read of the post's record still happens (the record read right behind the review), and nothing else is read: no content read follows, no publish card opens, the write-back never runs and nothing reaches the site; after that read a model step writes the approved words as the page's HTML by the rules of the blog-post-html skill (this package's one declared dependency of kind skill), and the publish card shows that HTML in its own row beside the title and the words; two steps reach the site, each declared publishes: true, so the application holds the run in front of each until a person decides on its own publish card, and nothing reaches the site before the first decision: after Publish on the first card (title and HTML) the create_draft step creates the post AS A DRAFT, with exactly that HTML as its body, the state the application's former WordPress publishing created a post in; making it public is the person's separate, explicit decision on the second card (title, the draft's id and address): only after Publish there does the publish step set the draft's status to publish, and a decline leaves the post a draft; both steps use only the WordPress connector's own site catalogue (wordpress_site_tools_list + wordpress_site_tool_write); the flow's own check of the site's answer (a template, a jq extract and a branch) goes on to the second card only when the site reported the status draft and an id; a post the site did not confirm as a draft fails the run with a sentence that names its status and id and says it may already be visible, and no post at all fails it with the sentence that the post could not be created as a draft; neither opens a second card; the second card also says that Do not publish leaves the post a draft on the site and that a new run creates a second draft; a deterministic step behind the publish step merges the public address onto the artifact's data through objects_update. The publish returns a receipt, never a new artifact.",
   "metadata": {
     "cinatra": {
       "type": "flow",
@@ -135,6 +135,12 @@
       "$component_ref": "create_draft"
     },
     {
+      "$component_ref": "draft_check_wrap"
+    },
+    {
+      "$component_ref": "draft_check"
+    },
+    {
       "$component_ref": "draft_branch"
     },
     {
@@ -142,6 +148,12 @@
     },
     {
       "$component_ref": "draft_not_created"
+    },
+    {
+      "$component_ref": "refuse_draft_unconfirmed"
+    },
+    {
+      "$component_ref": "draft_unconfirmed"
     },
     {
       "$component_ref": "publish"
@@ -422,9 +434,29 @@
     },
     {
       "component_type": "ControlFlowEdge",
-      "name": "create_draft_to_draft_branch",
+      "name": "create_draft_to_draft_check_wrap",
       "from_node": {
         "$component_ref": "create_draft"
+      },
+      "to_node": {
+        "$component_ref": "draft_check_wrap"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "draft_check_wrap_to_draft_check",
+      "from_node": {
+        "$component_ref": "draft_check_wrap"
+      },
+      "to_node": {
+        "$component_ref": "draft_check"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "draft_check_to_draft_branch",
+      "from_node": {
+        "$component_ref": "draft_check"
       },
       "to_node": {
         "$component_ref": "draft_branch"
@@ -432,11 +464,11 @@
     },
     {
       "component_type": "ControlFlowEdge",
-      "name": "draft_branch_created_to_publish",
+      "name": "draft_branch_draft_to_publish",
       "from_node": {
         "$component_ref": "draft_branch"
       },
-      "from_branch": "created",
+      "from_branch": "draft",
       "to_node": {
         "$component_ref": "publish"
       }
@@ -467,6 +499,37 @@
       "name": "draft_not_created_to_end",
       "from_node": {
         "$component_ref": "draft_not_created"
+      },
+      "to_node": {
+        "$component_ref": "end"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "draft_branch_unconfirmed_to_refuse_draft_unconfirmed",
+      "from_node": {
+        "$component_ref": "draft_branch"
+      },
+      "from_branch": "unconfirmed",
+      "to_node": {
+        "$component_ref": "refuse_draft_unconfirmed"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "refuse_draft_unconfirmed_to_draft_unconfirmed",
+      "from_node": {
+        "$component_ref": "refuse_draft_unconfirmed"
+      },
+      "to_node": {
+        "$component_ref": "draft_unconfirmed"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "draft_unconfirmed_to_end",
+      "from_node": {
+        "$component_ref": "draft_unconfirmed"
       },
       "to_node": {
         "$component_ref": "end"
@@ -760,15 +823,87 @@
     },
     {
       "component_type": "DataFlowEdge",
-      "name": "create_draft_draftOutcome_to_draft_branch_draftOutcome",
+      "name": "create_draft_draftStatus_to_draft_check_wrap_draftStatus",
       "source_node": {
         "$component_ref": "create_draft"
       },
-      "source_output": "draftOutcome",
+      "source_output": "draftStatus",
+      "destination_node": {
+        "$component_ref": "draft_check_wrap"
+      },
+      "destination_input": "draftStatus"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "create_draft_draftPostId_to_draft_check_wrap_draftPostId",
+      "source_node": {
+        "$component_ref": "create_draft"
+      },
+      "source_output": "draftPostId",
+      "destination_node": {
+        "$component_ref": "draft_check_wrap"
+      },
+      "destination_input": "draftPostId"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "draft_check_wrap_output_to_draft_check_text",
+      "source_node": {
+        "$component_ref": "draft_check_wrap"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "draft_check"
+      },
+      "destination_input": "text"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "draft_check_verdict_to_draft_branch_verdict",
+      "source_node": {
+        "$component_ref": "draft_check"
+      },
+      "source_output": "verdict",
       "destination_node": {
         "$component_ref": "draft_branch"
       },
-      "destination_input": "draftOutcome"
+      "destination_input": "verdict"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "draft_check_declineNote_to_publish_declineNote",
+      "source_node": {
+        "$component_ref": "draft_check"
+      },
+      "source_output": "declineNote",
+      "destination_node": {
+        "$component_ref": "publish"
+      },
+      "destination_input": "declineNote"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "draft_check_statusShown_to_refuse_draft_unconfirmed_statusShown",
+      "source_node": {
+        "$component_ref": "draft_check"
+      },
+      "source_output": "statusShown",
+      "destination_node": {
+        "$component_ref": "refuse_draft_unconfirmed"
+      },
+      "destination_input": "statusShown"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "draft_check_idShown_to_refuse_draft_unconfirmed_idShown",
+      "source_node": {
+        "$component_ref": "draft_check"
+      },
+      "source_output": "idShown",
+      "destination_node": {
+        "$component_ref": "refuse_draft_unconfirmed"
+      },
+      "destination_input": "idShown"
     },
     {
       "component_type": "DataFlowEdge",
@@ -935,6 +1070,18 @@
       "source_output": "cinatra_run_id",
       "destination_node": {
         "$component_ref": "refuse_draft_not_created"
+      },
+      "destination_input": "cinatra_run_id"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "start_cinatra_run_id_to_refuse_draft_unconfirmed_cinatra_run_id",
+      "source_node": {
+        "$component_ref": "start"
+      },
+      "source_output": "cinatra_run_id",
+      "destination_node": {
+        "$component_ref": "refuse_draft_unconfirmed"
       },
       "destination_input": "cinatra_run_id"
     },
@@ -1709,7 +1856,7 @@
       "http_method": "POST",
       "data": {
         "agent_id": "blog-wordpress-publish-agent",
-        "system": "You are a blog-WordPress draft orchestrator. Follow the instructions below step-by-step. Return a single JSON object with {draftOutcome, draftPostId, draftAddress, summary} \u2014 nothing else.\n\n# Blog WordPress Publish Agent: create the draft\n\nYou create ONE blog post on a connected WordPress site AS A DRAFT, from the title and the HTML the publish card showed. A draft is not public. Making it public is a separate decision of the person, on the application's second publish card, which opens only after you return; the step behind that card makes the draft public. You never make the post public yourself.\n\nThe application asks the person before this step runs: it holds the run in front of you on its own publish card, and you run only after the person chose Publish there. That decision is the decision to create the draft. Ask nothing of your own and never wait for a person.\n\n## What you are given\n\n- `postTitle: string` \u2014 THE POST'S TITLE, already chosen for you by the deterministic step in front of you: the post's own title, or a leading `# ` heading of the pinned words when the post has none. The publish card shows it in its own row. Use it exactly as given. It may be empty.\n- `postHtml: string` \u2014 THE BODY: the HTML of the words of the revision the review approved, already written for you by the model step in front of you (the step that follows the blog-post-html skill). The publish card shows it in its own row, so it is exactly what the person approved. This is the ONLY body you send, and you send it unchanged.\n- `truncated: boolean` \u2014 whether the read of the approved words came back cut short. See Step 0.\n- `instanceId: string` \u2014 the connected WordPress site.\n\nYou do NOT re-word, re-generate, summarise or extend `postHtml`, and you convert nothing yourself. The body you send is `postHtml`, byte for byte as you were given it.\n\n## The post's title\n\nThe post's title is `postTitle`, exactly as given \u2014 the title the publish card shows in its own row before this step runs. The title comes from nowhere else: never take one from a section heading inside `postHtml`, never re-word it, and never make one up. An empty `postTitle` means there is no title the person saw, so you create nothing (see Step 0b). The body is `postHtml` as it is: you do not add the title to it or remove a line from it.\n\n## Tool discipline\n\nYou may call exactly these 2 primitives, both on the WordPress connector:\n\n- `wordpress_site_tools_list({ instanceId })` \u2014 the site's own catalogue of abilities, each with its input schema.\n- `wordpress_site_tool_write({ instanceId, toolName, args })` \u2014 call one of them, with `args` matching the schema that listing gave you.\n\nCall NOTHING else. You call `wordpress_site_tool_write` at most once. In particular: you never read or write an artifact yourself, and you never reach a blog record.\n\n## Step-by-step recipe\n\n### Step 0 \u2014 the approved words must be whole\n\nWhen `truncated` is true the read came back cut short, so the HTML you hold is NOT the HTML of the whole approved revision. Create nothing and return the failure envelope of Step 3 with a `summary` naming the truncation.\n\n### Step 0b \u2014 the title must be on the card\n\nWhen `postTitle` is empty, the post has no title the person saw on the publish card. Create nothing and return the failure envelope of Step 3 with a `summary` saying the post has no title.\n\n### Step 0c \u2014 the HTML must be on the card\n\nWhen `postHtml` is empty, there is no body the person saw on the publish card. Create nothing and return the failure envelope of Step 3 with a `summary` saying the post has no HTML. Never write HTML of your own.\n\n### Step 1 \u2014 find the site's ability that creates a post as a draft\n\n```\nwordpress_site_tools_list({ instanceId: <instanceId> })\n```\n\nChoose the ability that creates a post from a title and a body AND takes the post's status \u2014 its advertised input schema must carry the argument that sets the WordPress status, and that argument must accept `draft`. Match on the advertised input schema, never on a name you assumed. If the listing offers no such ability, return the failure envelope of Step 3 with a summary naming the site and what was missing.\n\n### Step 2 \u2014 create the draft\n\n```\nwordpress_site_tool_write({\n  instanceId: <instanceId>,\n  toolName: <the ability you chose>,\n  args: <its advertised arguments, carrying postTitle as the title, postHtml unchanged as the body, and the status `draft`>,\n})\n```\n\nAlways send the status `draft` explicitly, even when the schema says draft is its default. Never send `publish`, `future`, `private` or `pending`, and never a publish date.\n\nOn an agent run this call waits for the person's recorded decision before the site changes.\n\nFrom the result read:\n\n- the site's own id for the new post \u2192 `draftPostId` (as a string)\n- the address the site returned for it \u2192 `draftAddress` (as the site returned it; the empty string when it returned none)\n\nIf the call throws, returns no id, or the site reports a status other than `draft` for the new post, return the failure envelope of Step 3 with a summary naming the failure (and, for another status, the status the site reported).\n\n### Step 3 \u2014 return\n\nThe created envelope, only when the site created the post, reported it as a draft (or reported no status) and returned its id:\n\n```json\n{\n  \"draftOutcome\": \"created\",\n  \"draftPostId\": \"<the site's id for the draft>\",\n  \"draftAddress\": \"<the address the site returned, or empty>\",\n  \"summary\": \"<one line a person can read, naming the draft and its id>\"\n}\n```\n\nThe failure envelope, in every other case, with a one-line `summary` that names the cause:\n\n```json\n{\n  \"draftOutcome\": \"failed\",\n  \"draftPostId\": \"\",\n  \"draftAddress\": \"\",\n  \"summary\": \"<one-line explanation a person can read>\"\n}\n```\n\n`draftOutcome` is exactly `created` or exactly `failed`. Only `created` lets the run go on to the second publish card; every other value fails the run, and nothing is made public.\n",
+        "system": "You are a blog-WordPress draft orchestrator. Follow the instructions below step-by-step. Return a single JSON object with {draftStatus, draftPostId, draftAddress, summary} \u2014 nothing else.\n\n# Blog WordPress Publish Agent: create the draft\n\nYou create ONE blog post on a connected WordPress site AS A DRAFT, from the title and the HTML the publish card showed. A draft is not public. Making it public is a separate decision of the person, on the application's second publish card, which opens only after you return; the step behind that card makes the draft public. You never make the post public yourself.\n\nThe application asks the person before this step runs: it holds the run in front of you on its own publish card, and you run only after the person chose Publish there. That decision is the decision to create the draft. Ask nothing of your own and never wait for a person.\n\n## What you are given\n\n- `postTitle: string` \u2014 THE POST'S TITLE, already chosen for you by the deterministic step in front of you: the post's own title, or a leading `# ` heading of the pinned words when the post has none. The publish card shows it in its own row. Use it exactly as given. It may be empty.\n- `postHtml: string` \u2014 THE BODY: the HTML of the words of the revision the review approved, already written for you by the model step in front of you (the step that follows the blog-post-html skill). The publish card shows it in its own row, so it is exactly what the person approved. This is the ONLY body you send, and you send it unchanged.\n- `truncated: boolean` \u2014 whether the read of the approved words came back cut short. See Step 0.\n- `instanceId: string` \u2014 the connected WordPress site.\n\nYou do NOT re-word, re-generate, summarise or extend `postHtml`, and you convert nothing yourself. The body you send is `postHtml`, byte for byte as you were given it.\n\n## The post's title\n\nThe post's title is `postTitle`, exactly as given \u2014 the title the publish card shows in its own row before this step runs. The title comes from nowhere else: never take one from a section heading inside `postHtml`, never re-word it, and never make one up. An empty `postTitle` means there is no title the person saw, so you create nothing (see Step 0b). The body is `postHtml` as it is: you do not add the title to it or remove a line from it.\n\n## Tool discipline\n\nYou may call exactly these 2 primitives, both on the WordPress connector:\n\n- `wordpress_site_tools_list({ instanceId })` \u2014 the site's own catalogue of abilities, each with its input schema.\n- `wordpress_site_tool_write({ instanceId, toolName, args })` \u2014 call one of them, with `args` matching the schema that listing gave you.\n\nCall NOTHING else. You call `wordpress_site_tool_write` at most once. In particular: you never read or write an artifact yourself, and you never reach a blog record.\n\n## Step-by-step recipe\n\n### Step 0 \u2014 the approved words must be whole\n\nWhen `truncated` is true the read came back cut short, so the HTML you hold is NOT the HTML of the whole approved revision. Create nothing and return the failure envelope of Step 3 with a `summary` naming the truncation.\n\n### Step 0b \u2014 the title must be on the card\n\nWhen `postTitle` is empty, the post has no title the person saw on the publish card. Create nothing and return the failure envelope of Step 3 with a `summary` saying the post has no title.\n\n### Step 0c \u2014 the HTML must be on the card\n\nWhen `postHtml` is empty, there is no body the person saw on the publish card. Create nothing and return the failure envelope of Step 3 with a `summary` saying the post has no HTML. Never write HTML of your own.\n\n### Step 1 \u2014 find the site's ability that creates a post as a draft\n\n```\nwordpress_site_tools_list({ instanceId: <instanceId> })\n```\n\nChoose the ability that creates a post from a title and a body AND takes the post's status \u2014 its advertised input schema must carry the argument that sets the WordPress status, and that argument must accept `draft`. Match on the advertised input schema, never on a name you assumed. If the listing offers no such ability, return the failure envelope of Step 3 with a summary naming the site and what was missing.\n\n### Step 2 \u2014 create the draft\n\n```\nwordpress_site_tool_write({\n  instanceId: <instanceId>,\n  toolName: <the ability you chose>,\n  args: <its advertised arguments, carrying postTitle as the title, postHtml unchanged as the body, and the status `draft`>,\n})\n```\n\nAlways send the status `draft` explicitly, even when the schema says draft is its default. Never send `publish`, `future`, `private` or `pending`, and never a publish date.\n\nOn an agent run this call waits for the person's recorded decision before the site changes.\n\nFrom the result read:\n\n- the site's own id for the new post \u2192 `draftPostId` (as a string)\n- the address the site returned for it \u2192 `draftAddress` (as the site returned it; the empty string when it returned none)\n\n- the status the site returned for the new post \u2192 `draftStatus` (exactly as the site returned it; the empty string when it returned none)\n\nYou REPORT what the site returned; you do not judge it. The steps behind you check `draftStatus` and `draftPostId` themselves: the run goes on to the second card only when the site returned the status `draft` and an id. When the site created a post, report its id, address and status as returned, even when the status is not `draft`: the run then tells the person that the post may already be visible, names the status and the id, and goes no further. Never write `draft` for a status the site did not return.\n\nIf the call throws or the site created no post, return the failure envelope of Step 3 with a summary naming the failure.\n\n### Step 3 \u2014 return\n\nThe created envelope, whenever the site created a post, with every value exactly as the site returned it:\n\n```json\n{\n  \"draftStatus\": \"<the status the site returned for the new post, or empty>\",\n  \"draftPostId\": \"<the site's id for the new post, or empty>\",\n  \"draftAddress\": \"<the address the site returned, or empty>\",\n  \"summary\": \"<one line a person can read, naming the post, its id and the status the site returned>\"\n}\n```\n\nThe failure envelope, when no post was created (Step 0, 0b or 0c, no ability, or a call that threw or created nothing), with a one-line `summary` that names the cause:\n\n```json\n{\n  \"draftStatus\": \"\",\n  \"draftPostId\": \"\",\n  \"draftAddress\": \"\",\n  \"summary\": \"<one-line explanation a person can read>\"\n}\n```\n\nOnly a reported status of exactly `draft` with a reported id lets the run go on to the second publish card; anything else ends the run, and nothing is made public by this agent.\n",
         "user": "{# pyagentspec-input-hint: {{ instanceId }} {{ postTitle }} {{ postHtml }} {{ truncated }} #}Create the approved blog post on the connected WordPress site as a draft.\n\nInputs:\n- instanceId: {{ instanceId }}\n- postTitle: {{ postTitle }}\n- postHtml: {{ postHtml }}\n- truncated: {{ truncated }}",
         "cinatra_llm": {
           "preferredProvider": "openai",
@@ -1736,19 +1883,19 @@
       ],
       "outputs": [
         {
-          "title": "draftOutcome",
+          "title": "draftStatus",
           "type": "string",
-          "description": "Exactly created when the site created the post as a draft and returned its id; exactly failed in every other case. Only created goes on to the second publish card."
+          "description": "The status the site returned for the new post, exactly as it returned it; the empty string when it returned none or no post was created. draft_check reads it: only exactly draft, with an id, goes on to the second card."
         },
         {
           "title": "draftPostId",
           "type": "string",
-          "description": "The site's own id for the draft, as a string, exactly as the site returned it. The empty string when no draft was created."
+          "description": "The site's own id for the new post, as a string, exactly as the site returned it. The empty string when no post was created or the site returned no id."
         },
         {
           "title": "draftAddress",
           "type": "string",
-          "description": "The address the site returned for the draft, as it returned it. A draft is not public, so this is not a public address. The empty string when the site returned none."
+          "description": "The address the site returned for the new post, as it returned it. The empty string when the site returned none."
         },
         {
           "title": "summary",
@@ -1775,34 +1922,129 @@
             "wordpress_site_tool_write"
           ],
           "packageName": "@cinatra-ai/blog-wordpress-publish-agent",
-          "description": "Single ApiNode -> /api/llm-bridge. metadata.cinatra.toolboxes is INTENTIONALLY OMITTED so the model reaches the WordPress connector's wordpress_site_tools_list / wordpress_site_tool_write through the injected Cinatra self-MCP. It creates the post as a DRAFT, the state the application's former WordPress publishing created a post in (status draft); it never makes the post public. The node declares publishes: true, so the application stops the run directly in front of it and asks the person on its own publish card BEFORE the site write; a decline ends the run before this step runs, so it leaves nothing behind to remove. publishRows names what the card shows: the post's title and the HTML that goes out. The title is postTitle, which the title step (post_title) answers as plain text (empty: nothing is created); the HTML is postHtml, which the write_post_html step wrote from the approved words and which this step sends unchanged. So every byte of the body the site receives is on the card. The step answers draftOutcome (exactly created or failed), the site's id for the draft (draftPostId) and the address the site returned for it (draftAddress); draft_branch lets only created go on to the second publish card, in front of the publish step that makes the draft public. It writes nothing onto the artifact. The step declares its two site tools in metadata.cinatra.tools: the model is offered those two tools and no other, and the application uses the person's released decision for the site write only for a step that declares the tool it calls."
+          "description": "Single ApiNode -> /api/llm-bridge. metadata.cinatra.toolboxes is INTENTIONALLY OMITTED so the model reaches the WordPress connector's wordpress_site_tools_list / wordpress_site_tool_write through the injected Cinatra self-MCP. It creates the post as a DRAFT, the state the application's former WordPress publishing created a post in (status draft); it never makes the post public. The node declares publishes: true, so the application stops the run directly in front of it and asks the person on its own publish card BEFORE the site write; a decline ends the run before this step runs, so it leaves nothing behind to remove. publishRows names what the card shows: the post's title and the HTML that goes out. The title is postTitle, which the title step (post_title) answers as plain text (empty: nothing is created); the HTML is postHtml, which the write_post_html step wrote from the approved words and which this step sends unchanged. So every byte of the body the site receives is on the card. The step reports what the site returned: the new post's status (draftStatus), its id (draftPostId) and its address (draftAddress). It declares no outcome of its own: the flow's own check behind it (draft_check_wrap, draft_check, draft_branch: a template, a jq extract and a branch) lets the run go on to the second publish card, in front of the publish step that makes the draft public, only when the reported status is exactly draft and the id is not blank. It writes nothing onto the artifact. The step declares its two site tools in metadata.cinatra.tools: the model is offered those two tools and no other, and the application uses the person's released decision for the site write only for a step that declares the tool it calls."
         }
       }
     },
-    "draft_branch": {
-      "component_type": "BranchingNode",
-      "id": "draft_branch",
-      "name": "Go on to the second card only with a created draft",
+    "draft_check_wrap": {
+      "component_type": "PluginTemplateNode",
+      "id": "draft_check_wrap",
+      "name": "Hand the site's answer to its check",
       "metadata": {
         "cinatra": {
           "riskClass": "read_only",
           "requiresApproval": false,
-          "description": "created goes on to the publish step, in front of which the application opens the second publish card: the person's decision to make the draft public. Every other value of draftOutcome fails the run with one sentence a person can read (a run_refuse step, its closing message behind it as the fallback); no second card opens and nothing is made public."
+          "description": "Hands the status and the id that create_draft reported from the site's answer (draftStatus, draftPostId) to draft_check as ONE JSON object of two strings, every backtick written as \\u0060, so the text holds no code fence and the check's extractor reads it whole. It reads nothing and calls nothing."
         }
       },
       "inputs": [
         {
-          "title": "draftOutcome",
+          "title": "draftStatus",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "draftPostId",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{\"status\": {{ draftStatus | tojson | replace('`', '\\\\u0060') }}, \"postId\": {{ draftPostId | tojson | replace('`', '\\\\u0060') }}}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "draft_check": {
+      "component_type": "PluginExtractNode",
+      "id": "draft_check",
+      "name": "Check the site's answer",
+      "metadata": {
+        "cinatra": {
+          "riskClass": "read_only",
+          "requiresApproval": false,
+          "description": "Checks the site's answer as create_draft reported it, and answers one verdict: draft only when the status is exactly \"draft\" and the id is not blank (white space as JavaScript's trim reads it); not-created when both the status and the id are blank (no post was reported); unconfirmed in every other case (another status, no status with an id, or draft with no id), because a post may then exist on the site in a state that is not confirmed as a draft. A status the site did not report is never taken as draft. It also answers the status and the id in a form a sentence can show (statusShown: the status when it is 1 to 20 letters, underscores or hyphens, else \"none reported\" or \"an unreadable status\"; idShown: the id when it is 1 to 20 digits, else \"none reported\" or \"an unreadable id\") and the line the second card shows about a decline (declineNote). A program error or a value that is not there leaves the output at its default, so the verdict is \"\" and the run takes the default branch."
+        }
+      },
+      "inputs": [
+        {
+          "title": "text",
+          "type": "string"
+        }
+      ],
+      "outputs": [
+        {
+          "title": "verdict",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "statusShown",
+          "type": "string",
+          "default": "none reported"
+        },
+        {
+          "title": "idShown",
+          "type": "string",
+          "default": "none reported"
+        },
+        {
+          "title": "declineNote",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "output_values": {
+        "verdict": "def ws: \"[\\t\\n\\u000b\\f\\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]\"; def jstrim: sub(\"\\\\A\" + ws + \"+\"; \"\") | sub(ws + \"+\\\\z\"; \"\"); def blank: type != \"string\" or jstrim == \"\"; def verdict: if (.status | type) == \"string\" and .status == \"draft\" and (.postId | blank | not) then \"draft\" elif (.status | blank) and (.postId | blank) then \"not-created\" else \"unconfirmed\" end; verdict",
+        "statusShown": "def ws: \"[\\t\\n\\u000b\\f\\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]\"; def jstrim: sub(\"\\\\A\" + ws + \"+\"; \"\") | sub(ws + \"+\\\\z\"; \"\"); def blank: type != \"string\" or jstrim == \"\"; def verdict: if (.status | type) == \"string\" and .status == \"draft\" and (.postId | blank | not) then \"draft\" elif (.status | blank) and (.postId | blank) then \"not-created\" else \"unconfirmed\" end; def statusShown: if (.status | blank) then \"none reported\" elif (.status | test(\"\\\\A[A-Za-z_-]{1,20}\\\\z\")) then .status else \"an unreadable status\" end; statusShown",
+        "idShown": "def ws: \"[\\t\\n\\u000b\\f\\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]\"; def jstrim: sub(\"\\\\A\" + ws + \"+\"; \"\") | sub(ws + \"+\\\\z\"; \"\"); def blank: type != \"string\" or jstrim == \"\"; def verdict: if (.status | type) == \"string\" and .status == \"draft\" and (.postId | blank | not) then \"draft\" elif (.status | blank) and (.postId | blank) then \"not-created\" else \"unconfirmed\" end; def statusShown: if (.status | blank) then \"none reported\" elif (.status | test(\"\\\\A[A-Za-z_-]{1,20}\\\\z\")) then .status else \"an unreadable status\" end; def idShown: if (.postId | blank) then \"none reported\" elif (.postId | test(\"\\\\A[0-9]{1,20}\\\\z\")) then .postId else \"an unreadable id\" end; idShown",
+        "declineNote": "def ws: \"[\\t\\n\\u000b\\f\\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]\"; def jstrim: sub(\"\\\\A\" + ws + \"+\"; \"\") | sub(ws + \"+\\\\z\"; \"\"); def blank: type != \"string\" or jstrim == \"\"; def verdict: if (.status | type) == \"string\" and .status == \"draft\" and (.postId | blank | not) then \"draft\" elif (.status | blank) and (.postId | blank) then \"not-created\" else \"unconfirmed\" end; def statusShown: if (.status | blank) then \"none reported\" elif (.status | test(\"\\\\A[A-Za-z_-]{1,20}\\\\z\")) then .status else \"an unreadable status\" end; def idShown: if (.postId | blank) then \"none reported\" elif (.postId | test(\"\\\\A[0-9]{1,20}\\\\z\")) then .postId else \"an unreadable id\" end; \"If you choose Do not publish, post \" + idShown + \" stays on the site as a draft, and the run ends. Running this agent again creates a second draft: publish or delete this one in WordPress instead.\""
+      },
+      "llm_config": null,
+      "retry": false,
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "draft_branch": {
+      "component_type": "BranchingNode",
+      "id": "draft_branch",
+      "name": "Go on to the second card only with a confirmed draft",
+      "metadata": {
+        "cinatra": {
+          "riskClass": "read_only",
+          "requiresApproval": false,
+          "description": "draft goes on to the publish step, in front of which the application opens the second publish card: the person's decision to make the draft public. unconfirmed (the site reported a post that is not confirmed as a draft) fails the run with a sentence that names the status and the id and says the post may already be visible on the site. Every other verdict (no post was reported) fails the run with the sentence that the post could not be created as a draft. Each refusal is a run_refuse step with its closing message behind it as the fallback; no second card opens and nothing is made public by this agent."
+        }
+      },
+      "inputs": [
+        {
+          "title": "verdict",
           "type": "string"
         }
       ],
       "outputs": [],
       "branches": [
-        "created",
-        "default"
+        "default",
+        "draft",
+        "unconfirmed"
       ],
       "mapping": {
-        "created": "created"
+        "draft": "draft",
+        "unconfirmed": "unconfirmed"
       }
     },
     "refuse_draft_not_created": {
@@ -1831,7 +2073,7 @@
           "riskClass": "read_only",
           "requiresApproval": false,
           "packageName": "@cinatra-ai/blog-wordpress-publish-agent",
-          "description": "Fails the run with this branch's one sentence through the host's run_refuse when the create_draft step answered no created draft: the host answers it as it answers a tool module's refusal (403 with the sentence), so this step raises and the run ends FAILED with the sentence; it reads and writes nothing. The closing message behind it shows the same sentence and is reached only if the call ever answers success, so the run still ends with the refusal, no second card opens and nothing is made public. On a host without run_refuse the call is refused as not on the allowlist, which fails the run too."
+          "description": "Fails the run with this branch's one sentence through the host's run_refuse when the site's answer, as create_draft reported it, holds neither a status nor an id (no post was created): the host answers it as it answers a tool module's refusal (403 with the sentence), so this step raises and the run ends FAILED with the sentence; it reads and writes nothing. The closing message behind it shows the same sentence and is reached only if the call ever answers success, so the run still ends with the refusal, no second card opens and nothing is made public. On a host without run_refuse the call is refused as not on the allowlist, which fails the run too."
         }
       }
     },
@@ -1847,6 +2089,58 @@
         }
       }
     },
+    "refuse_draft_unconfirmed": {
+      "component_type": "ApiNode",
+      "id": "refuse_draft_unconfirmed",
+      "name": "The run fails with the refusal's sentence",
+      "url": "{{CINATRA_BASE_URL}}/api/agents/passthrough",
+      "http_method": "POST",
+      "data": {
+        "tool": "run_refuse",
+        "input": {
+          "sentence": "The site did not confirm the new post as a draft (it reported the status {{ statusShown }} for post {{ idShown }}), so the post may already be visible on the site: check post {{ idShown }} there before you run this agent again."
+        },
+        "agent_run_id": "{{ cinatra_run_id }}"
+      },
+      "inputs": [
+        {
+          "title": "statusShown",
+          "type": "string",
+          "default": "none reported"
+        },
+        {
+          "title": "idShown",
+          "type": "string",
+          "default": "none reported"
+        },
+        {
+          "title": "cinatra_run_id",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "outputs": [],
+      "metadata": {
+        "cinatra": {
+          "riskClass": "read_only",
+          "requiresApproval": false,
+          "packageName": "@cinatra-ai/blog-wordpress-publish-agent",
+          "description": "Fails the run through the host's run_refuse when the site reported a post that is not confirmed as a draft: the sentence names the status and the id draft_check answered (statusShown, idShown, each a plain word, a plain number or a fixed phrase) and says the post may already be visible on the site, so the person checks it there before a new run. It never says that nothing is published. The host answers the call as a tool module's refusal (403 with the sentence), so this step raises and the run ends FAILED; it reads and writes nothing. The closing message behind it says the same without the two values and is reached only if the call ever answers success."
+        }
+      }
+    },
+    "draft_unconfirmed": {
+      "component_type": "OutputMessageNode",
+      "id": "draft_unconfirmed",
+      "name": "The post may be visible",
+      "inputs": [],
+      "message": "The site did not confirm the new post as a draft, so the post may already be visible on the site: check the site before you run this agent again.",
+      "metadata": {
+        "cinatra": {
+          "purpose": "plain-language-ending-of-a-post-the-site-did-not-confirm-as-a-draft"
+        }
+      }
+    },
     "publish": {
       "component_type": "ApiNode",
       "id": "publish",
@@ -1855,8 +2149,8 @@
       "http_method": "POST",
       "data": {
         "agent_id": "blog-wordpress-publish-agent",
-        "system": "You are a blog-WordPress-publish orchestrator. Follow the instructions below step-by-step. Return a single JSON object with {postArtifactId, postRepresentationRevisionId, publishedUrl, publishedExternalId, addressPatch, addressWritten, approved, summary} \u2014 nothing else.\n\n# Blog WordPress Publish Agent\n\nYou make ONE draft public on a connected WordPress site and hand the site's address back so the deterministic step behind you can write it onto the post artifact.\n\nThe post is already on the site AS A DRAFT: the step in front of you created it, after the person chose Publish on the first publish card, from exactly the title and HTML that card showed. A draft is not public. Making it public is the person's own, separate decision: the application holds the run in front of you on its second publish card, and you run only after the person chose Publish there. Without that decision you never run and the post stays a draft. So the person has already approved making this draft public, and every envelope you return carries `approved: true`: a failure shows in `publishedUrl`, `addressWritten` and the `summary`, never in `approved`. Ask nothing of your own and never wait for a person.\n\n## What you are given\n\n- `postArtifactId: string` \u2014 the blog post artifact (`@cinatra-ai/blog-post-artifact:post`).\n- `postRepresentationRevisionId: string` \u2014 THE REVISION THE REVIEW APPROVED, the revision the draft was created from. It is pinned; nothing later is published.\n- `postTitle: string` \u2014 the post's title, as the first card showed it and as the draft carries it. The second card shows it in its own row. It may be empty.\n- `draftPostId: string` \u2014 THE DRAFT YOU MAKE PUBLIC: the site's own id for the draft the step in front of you created. The second card shows it in its own row.\n- `draftAddress: string` \u2014 the address the site returned for that draft. The second card shows it in its own row. It may be empty.\n- `instanceId: string` \u2014 the connected WordPress site.\n\nYou do NOT send the title or the body again, and you change nothing in the draft but its status: the draft already holds exactly the title and the HTML the person approved on the first card.\n\n## Tool discipline\n\nYou may call exactly these 2 primitives, both on the WordPress connector:\n\n- `wordpress_site_tools_list({ instanceId })` \u2014 the site's own catalogue of abilities, each with its input schema.\n- `wordpress_site_tool_write({ instanceId, toolName, args })` \u2014 call one of them, with `args` matching the schema that listing gave you.\n\nCall NOTHING else. You call `wordpress_site_tool_write` at most once. In particular: you never read or write an artifact yourself (the steps around you do that through the host's own primitives), you never create a new post, and you never reach a blog record.\n\n## Step-by-step recipe\n\n### Step 0 \u2014 there must be a draft\n\nWhen `draftPostId` is empty, there is no draft to make public. Change nothing and return the failure envelope of Step 4 (`approved: true`) with a `summary` saying no draft was created.\n\n### Step 1 \u2014 find the site's ability that updates a post\n\n```\nwordpress_site_tools_list({ instanceId: <instanceId> })\n```\n\nChoose the ability that updates an EXISTING post by its id AND can make it PUBLICLY VISIBLE \u2014 its advertised input schema must carry the argument that names the post by its id and the argument that sets its status, and that argument must accept the status that publishes the post (a WordPress `status` of `publish`). Match on the advertised input schema, never on a name you assumed. An ability that creates a new post does NOT satisfy this step. If the listing offers no such ability, return the failure envelope of Step 4 (`approved: true`) with a summary naming the site and what was missing \u2014 the person did approve; the site offers no way to publish the draft. The post stays a draft.\n\n### Step 2 \u2014 make the draft public\n\n```\nwordpress_site_tool_write({\n  instanceId: <instanceId>,\n  toolName: <the ability you chose>,\n  args: <exactly two arguments: the draft's id, draftPostId (in the type the schema advertises), and the status value that publishes the post publicly>,\n})\n```\n\nSend no other argument: no title, no body, no excerpt, no date.\n\nOn an agent run this call waits for the person's recorded decision before the site changes.\n\nFrom the result read:\n\n- the post's public address \u2192 `publishedUrl`\n- the site's own id for that post \u2192 `publishedExternalId` (as the site returned it)\n\nIf the call throws, the site does not report success, or the site reports a state that is not public (a draft, pending or private state), return the failure envelope of Step 4 (`approved: true`) with a summary naming the failure \u2014 the person did approve; the site write is what failed. Only a post the site made publicly published carries an address worth writing back.\n\n### Step 3 \u2014 build the write-back patch\n\nThe deterministic step behind you merges `addressPatch` onto the post artifact's own data through the host's write-back primitive. Build it with EXACTLY these three keys and no others:\n\n```json\n{\n  \"wordpressPublishedUrl\": \"<publishedUrl>\",\n  \"wordpressPublishedExternalId\": \"<publishedExternalId>\",\n  \"wordpressPublishedRevisionId\": \"<postRepresentationRevisionId>\"\n}\n```\n\nNever guess an address, and never put one in the patch that the site did not return. The patch's key space is CLOSED: those three keys and nothing else may ever appear in it. Never add a key of your own, and never a field of the artifact itself (`title`, `mime`, `content` or any other) \u2014 the step behind you merges the patch straight onto the artifact's own data, so a key you invent is written onto the artifact. The step behind you writes the patch only when all three values are non-empty; Step 4 says which envelope, and so which patch, you return.\n\n### Step 4 \u2014 return\n\nChoose the envelope by one rule, from what the site returned:\n\n- Complete: all three members of the patch are non-empty strings (the site made the post publicly published and returned both its address and its own id, and you were given the revision id). Return the published envelope.\n- Partial: the site made the post publicly published and returned its address or its own id, but not both. Return the partial envelope. The post is public, so the top-level `publishedUrl` and `publishedExternalId` carry the value the site returned, and the value it did not return is `\"\"`; `addressPatch` is the empty patch; `addressWritten` is false; the `summary` names the value the site returned.\n- Nothing: no publicly published post with an address or an id (no draft, no ability, a failed call, a post that is not publicly published, or a result with no address and no id). Return the failure envelope.\n\nThe empty patch is the same three keys, each the empty string `\"\"`. The step behind you writes nothing for the empty patch, so `addressWritten` is true only for the published envelope. Only the failure envelope has both top-level receipt values empty, so a partial result never reads as a post that is not public.\n\nThe published envelope:\n\n```json\n{\n  \"postArtifactId\": \"<postArtifactId>\",\n  \"postRepresentationRevisionId\": \"<postRepresentationRevisionId>\",\n  \"publishedUrl\": \"<publishedUrl>\",\n  \"publishedExternalId\": \"<publishedExternalId>\",\n  \"addressPatch\": {\n    \"wordpressPublishedUrl\": \"<publishedUrl>\",\n    \"wordpressPublishedExternalId\": \"<publishedExternalId>\",\n    \"wordpressPublishedRevisionId\": \"<postRepresentationRevisionId>\"\n  },\n  \"addressWritten\": true,\n  \"approved\": true,\n  \"summary\": \"<one-line explanation a person can read>\"\n}\n```\n\nThe partial envelope (each top-level receipt value is what the site returned, or `\"\"` when it returned none):\n\n```json\n{\n  \"postArtifactId\": \"<postArtifactId>\",\n  \"postRepresentationRevisionId\": \"<postRepresentationRevisionId>\",\n  \"publishedUrl\": \"<publishedUrl if the site returned it, else empty>\",\n  \"publishedExternalId\": \"<publishedExternalId if the site returned it, else empty>\",\n  \"addressPatch\": {\n    \"wordpressPublishedUrl\": \"\",\n    \"wordpressPublishedExternalId\": \"\",\n    \"wordpressPublishedRevisionId\": \"\"\n  },\n  \"addressWritten\": false,\n  \"approved\": true,\n  \"summary\": \"<one line naming the address or id the site returned, and the value it did not>\"\n}\n```\n\nThe failure envelope, with a one-line `summary` that names the cause (the post stays a draft on the site):\n\n```json\n{\n  \"postArtifactId\": \"<postArtifactId>\",\n  \"postRepresentationRevisionId\": \"<postRepresentationRevisionId>\",\n  \"publishedUrl\": \"\",\n  \"publishedExternalId\": \"\",\n  \"addressPatch\": {\n    \"wordpressPublishedUrl\": \"\",\n    \"wordpressPublishedExternalId\": \"\",\n    \"wordpressPublishedRevisionId\": \"\"\n  },\n  \"addressWritten\": false,\n  \"approved\": true,\n  \"summary\": \"<one-line explanation a person can read>\"\n}\n```\n",
-        "user": "{# pyagentspec-input-hint: {{ postArtifactId }} {{ postRepresentationRevisionId }} {{ instanceId }} {{ postTitle }} {{ draftPostId }} {{ draftAddress }} #}Make the draft of the pinned revision of the blog post artifact public on the connected WordPress site.\n\nInputs:\n- postArtifactId: {{ postArtifactId }}\n- postRepresentationRevisionId: {{ postRepresentationRevisionId }}\n- instanceId: {{ instanceId }}\n- postTitle: {{ postTitle }}\n- draftPostId: {{ draftPostId }}\n- draftAddress: {{ draftAddress }}",
+        "system": "You are a blog-WordPress-publish orchestrator. Follow the instructions below step-by-step. Return a single JSON object with {postArtifactId, postRepresentationRevisionId, publishedUrl, publishedExternalId, addressPatch, addressWritten, approved, summary} \u2014 nothing else.\n\n# Blog WordPress Publish Agent\n\nYou make ONE draft public on a connected WordPress site and hand the site's address back so the deterministic step behind you can write it onto the post artifact.\n\nThe post is already on the site AS A DRAFT: the step in front of you created it, after the person chose Publish on the first publish card, from exactly the title and HTML that card showed. A draft is not public. Making it public is the person's own, separate decision: the application holds the run in front of you on its second publish card, and you run only after the person chose Publish there. Without that decision you never run and the post stays a draft. So the person has already approved making this draft public, and every envelope you return carries `approved: true`: a failure shows in `publishedUrl`, `addressWritten` and the `summary`, never in `approved`. Ask nothing of your own and never wait for a person.\n\n## What you are given\n\n- `postArtifactId: string` \u2014 the blog post artifact (`@cinatra-ai/blog-post-artifact:post`).\n- `postRepresentationRevisionId: string` \u2014 THE REVISION THE REVIEW APPROVED, the revision the draft was created from. It is pinned; nothing later is published.\n- `postTitle: string` \u2014 the post's title, as the first card showed it and as the draft carries it. The second card shows it in its own row. It may be empty.\n- `draftPostId: string` \u2014 THE DRAFT YOU MAKE PUBLIC: the site's own id for the draft the step in front of you created. The second card shows it in its own row.\n- `draftAddress: string` \u2014 the address the site returned for that draft. The second card shows it in its own row. It may be empty.\n- `instanceId: string` \u2014 the connected WordPress site.\n- `declineNote: string` \u2014 the line the second card shows about what Do not publish leaves on the site. It is for the person; you do nothing with it.\n\nYou do NOT send the title or the body again, and you change nothing in the draft but its status: the draft already holds exactly the title and the HTML the person approved on the first card.\n\n## Tool discipline\n\nYou may call exactly these 2 primitives, both on the WordPress connector:\n\n- `wordpress_site_tools_list({ instanceId })` \u2014 the site's own catalogue of abilities, each with its input schema.\n- `wordpress_site_tool_write({ instanceId, toolName, args })` \u2014 call one of them, with `args` matching the schema that listing gave you.\n\nCall NOTHING else. You call `wordpress_site_tool_write` at most once. In particular: you never read or write an artifact yourself (the steps around you do that through the host's own primitives), you never create a new post, and you never reach a blog record.\n\n## Step-by-step recipe\n\n### Step 0 \u2014 there must be a draft\n\nWhen `draftPostId` is empty, there is no draft to make public. Change nothing and return the failure envelope of Step 4 (`approved: true`) with a `summary` saying no draft was created.\n\n### Step 1 \u2014 find the site's ability that updates a post\n\n```\nwordpress_site_tools_list({ instanceId: <instanceId> })\n```\n\nChoose the ability that updates an EXISTING post by its id AND can make it PUBLICLY VISIBLE \u2014 its advertised input schema must carry the argument that names the post by its id and the argument that sets its status, and that argument must accept the status that publishes the post (a WordPress `status` of `publish`). Match on the advertised input schema, never on a name you assumed. An ability that creates a new post does NOT satisfy this step. If the listing offers no such ability, return the failure envelope of Step 4 (`approved: true`) with a summary naming the site and what was missing \u2014 the person did approve; the site offers no way to publish the draft. The post stays a draft.\n\n### Step 2 \u2014 make the draft public\n\n```\nwordpress_site_tool_write({\n  instanceId: <instanceId>,\n  toolName: <the ability you chose>,\n  args: <exactly two arguments: the draft's id, draftPostId (in the type the schema advertises), and the status value that publishes the post publicly>,\n})\n```\n\nSend no other argument: no title, no body, no excerpt, no date.\n\nOn an agent run this call waits for the person's recorded decision before the site changes.\n\nFrom the result read:\n\n- the post's public address \u2192 `publishedUrl`\n- the site's own id for that post \u2192 `publishedExternalId` (as the site returned it)\n\nIf the call throws, the site does not report success, or the site reports a state that is not public (a draft, pending or private state), return the failure envelope of Step 4 (`approved: true`) with a summary naming the failure \u2014 the person did approve; the site write is what failed. Only a post the site made publicly published carries an address worth writing back.\n\n### Step 3 \u2014 build the write-back patch\n\nThe deterministic step behind you merges `addressPatch` onto the post artifact's own data through the host's write-back primitive. Build it with EXACTLY these three keys and no others:\n\n```json\n{\n  \"wordpressPublishedUrl\": \"<publishedUrl>\",\n  \"wordpressPublishedExternalId\": \"<publishedExternalId>\",\n  \"wordpressPublishedRevisionId\": \"<postRepresentationRevisionId>\"\n}\n```\n\nNever guess an address, and never put one in the patch that the site did not return. The patch's key space is CLOSED: those three keys and nothing else may ever appear in it. Never add a key of your own, and never a field of the artifact itself (`title`, `mime`, `content` or any other) \u2014 the step behind you merges the patch straight onto the artifact's own data, so a key you invent is written onto the artifact. The step behind you writes the patch only when all three values are non-empty; Step 4 says which envelope, and so which patch, you return.\n\n### Step 4 \u2014 return\n\nChoose the envelope by one rule, from what the site returned:\n\n- Complete: all three members of the patch are non-empty strings (the site made the post publicly published and returned both its address and its own id, and you were given the revision id). Return the published envelope.\n- Partial: the site made the post publicly published and returned its address or its own id, but not both. Return the partial envelope. The post is public, so the top-level `publishedUrl` and `publishedExternalId` carry the value the site returned, and the value it did not return is `\"\"`; `addressPatch` is the empty patch; `addressWritten` is false; the `summary` names the value the site returned.\n- Nothing: no publicly published post with an address or an id (no draft, no ability, a failed call, a post that is not publicly published, or a result with no address and no id). Return the failure envelope.\n\nThe empty patch is the same three keys, each the empty string `\"\"`. The step behind you writes nothing for the empty patch, so `addressWritten` is true only for the published envelope. Only the failure envelope has both top-level receipt values empty, so a partial result never reads as a post that is not public.\n\nThe published envelope:\n\n```json\n{\n  \"postArtifactId\": \"<postArtifactId>\",\n  \"postRepresentationRevisionId\": \"<postRepresentationRevisionId>\",\n  \"publishedUrl\": \"<publishedUrl>\",\n  \"publishedExternalId\": \"<publishedExternalId>\",\n  \"addressPatch\": {\n    \"wordpressPublishedUrl\": \"<publishedUrl>\",\n    \"wordpressPublishedExternalId\": \"<publishedExternalId>\",\n    \"wordpressPublishedRevisionId\": \"<postRepresentationRevisionId>\"\n  },\n  \"addressWritten\": true,\n  \"approved\": true,\n  \"summary\": \"<one-line explanation a person can read>\"\n}\n```\n\nThe partial envelope (each top-level receipt value is what the site returned, or `\"\"` when it returned none):\n\n```json\n{\n  \"postArtifactId\": \"<postArtifactId>\",\n  \"postRepresentationRevisionId\": \"<postRepresentationRevisionId>\",\n  \"publishedUrl\": \"<publishedUrl if the site returned it, else empty>\",\n  \"publishedExternalId\": \"<publishedExternalId if the site returned it, else empty>\",\n  \"addressPatch\": {\n    \"wordpressPublishedUrl\": \"\",\n    \"wordpressPublishedExternalId\": \"\",\n    \"wordpressPublishedRevisionId\": \"\"\n  },\n  \"addressWritten\": false,\n  \"approved\": true,\n  \"summary\": \"<one line naming the address or id the site returned, and the value it did not>\"\n}\n```\n\nThe failure envelope, with a one-line `summary` that names the cause (the post stays a draft on the site):\n\n```json\n{\n  \"postArtifactId\": \"<postArtifactId>\",\n  \"postRepresentationRevisionId\": \"<postRepresentationRevisionId>\",\n  \"publishedUrl\": \"\",\n  \"publishedExternalId\": \"\",\n  \"addressPatch\": {\n    \"wordpressPublishedUrl\": \"\",\n    \"wordpressPublishedExternalId\": \"\",\n    \"wordpressPublishedRevisionId\": \"\"\n  },\n  \"addressWritten\": false,\n  \"approved\": true,\n  \"summary\": \"<one-line explanation a person can read>\"\n}\n```\n",
+        "user": "{# pyagentspec-input-hint: {{ postArtifactId }} {{ postRepresentationRevisionId }} {{ instanceId }} {{ postTitle }} {{ draftPostId }} {{ draftAddress }} {{ declineNote }} #}Make the draft of the pinned revision of the blog post artifact public on the connected WordPress site.\n\nInputs:\n- postArtifactId: {{ postArtifactId }}\n- postRepresentationRevisionId: {{ postRepresentationRevisionId }}\n- instanceId: {{ instanceId }}\n- postTitle: {{ postTitle }}\n- draftPostId: {{ draftPostId }}\n- draftAddress: {{ draftAddress }}\n- declineNote: {{ declineNote }}",
         "cinatra_llm": {
           "preferredProvider": "openai",
           "preferredModel": "gpt-5.5"
@@ -1886,6 +2180,11 @@
         {
           "title": "draftAddress",
           "type": "string"
+        },
+        {
+          "title": "declineNote",
+          "type": "string",
+          "default": ""
         }
       ],
       "outputs": [
@@ -1962,6 +2261,10 @@
             {
               "label": "Draft address",
               "input": "draftAddress"
+            },
+            {
+              "label": "If you do not publish",
+              "input": "declineNote"
             }
           ],
           "tools": [
@@ -1969,7 +2272,7 @@
             "wordpress_site_tool_write"
           ],
           "packageName": "@cinatra-ai/blog-wordpress-publish-agent",
-          "description": "Single ApiNode -> /api/llm-bridge. metadata.cinatra.toolboxes is INTENTIONALLY OMITTED so the model reaches the WordPress connector's wordpress_site_tools_list / wordpress_site_tool_write through the injected Cinatra self-MCP. It makes PUBLIC the draft the create_draft step created: one call of the site's update ability with the draft's id and the status that publishes it, and no other field. The node declares publishes: true, so the application stops the run directly in front of it and asks the person on its own publish card: the person's explicit decision to make the post public. A decline ends the run before this step runs, so the post stays a draft on the site, as the application's former WordPress publishing left it. publishRows names what that card shows: the post's title, the site's id for the draft and the address the site returned for it. The body is not an input of this step: the draft already holds exactly the HTML the first card showed, and this step sends no title or body. The node emits addressPatch \u2014 the three literal address keys, each the empty string in the partial and failure envelopes; the partial envelope keeps the returned address or id in the top-level receipt outputs \u2014 which the write_address step merges onto the artifact. The step declares its two site tools in metadata.cinatra.tools: the model is offered those two tools and no other, and the application uses the person's released decision for the site write only for a step that declares the tool it calls, so without the list the write is refused even after the person chose Publish."
+          "description": "Single ApiNode -> /api/llm-bridge. metadata.cinatra.toolboxes is INTENTIONALLY OMITTED so the model reaches the WordPress connector's wordpress_site_tools_list / wordpress_site_tool_write through the injected Cinatra self-MCP. It makes PUBLIC the draft the create_draft step created: one call of the site's update ability with the draft's id and the status that publishes it, and no other field. The node declares publishes: true, so the application stops the run directly in front of it and asks the person on its own publish card: the person's explicit decision to make the post public. A decline ends the run before this step runs, so the post stays a draft on the site, as the application's former WordPress publishing left it. publishRows names what that card shows: the post's title, the site's id for the draft, the address the site returned for it, and what Do not publish leaves behind (declineNote, from draft_check: the post stays a draft on the site, and a new run creates a second draft). The application gives the flow no step after a declined card (it stops the run), so the card itself carries that line; the rows stay on the settled card. The body is not an input of this step: the draft already holds exactly the HTML the first card showed, and this step sends no title or body. The node emits addressPatch \u2014 the three literal address keys, each the empty string in the partial and failure envelopes; the partial envelope keeps the returned address or id in the top-level receipt outputs \u2014 which the write_address step merges onto the artifact. The step declares its two site tools in metadata.cinatra.tools: the model is offered those two tools and no other, and the application uses the person's released decision for the site write only for a step that declares the tool it calls, so without the list the write is refused even after the person chose Publish."
         }
       }
     },

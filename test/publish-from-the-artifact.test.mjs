@@ -395,7 +395,7 @@ test("the record read after the review reaches only the check of the review's an
     const intoStep = (oas.data_flow_connections ?? [])
       .filter((e) => refOf(e.destination_node) === step)
       .map((e) => refOf(e.source_node));
-    for (const src of intoStep) expect(["start", "read_post_text", "post_title", "write_post_html", "create_draft"], src).toContain(src);
+    for (const src of intoStep) expect(["start", "read_post_text", "post_title", "write_post_html", "create_draft", "draft_check"], src).toContain(src);
   }
 });
 
@@ -405,7 +405,7 @@ test("the address written back is the public one: the publish step makes the dra
   expect(recipe).toMatch(/An ability that creates a new post does NOT satisfy this step\./);
   expect(recipe).toMatch(/Only a post the site made publicly published carries an address worth writing back\./);
   // The draft step writes nothing back and answers no address patch.
-  expect(titles(draftNode().outputs)).toEqual(["draftOutcome", "draftPostId", "draftAddress", "summary"]);
+  expect(titles(draftNode().outputs)).toEqual(["draftStatus", "draftPostId", "draftAddress", "summary"]);
   expect(draftNode().data.system).not.toMatch(/addressPatch|wordpressPublished/);
 });
 

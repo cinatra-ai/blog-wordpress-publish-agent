@@ -160,6 +160,7 @@ test("the first card shows the title and the HTML that goes out as a draft; the 
     { label: "Title", input: "postTitle" },
     { label: "Draft id on the site", input: "draftPostId" },
     { label: "Draft address", input: "draftAddress" },
+    { label: "If you do not publish", input: "declineNote" },
   ]);
 });
 
@@ -171,7 +172,7 @@ test("the first card shows the title and the HTML that goes out as a draft; the 
 test("no publishing step has an input that carries the full text of the post (red: postText, or a data edge from the read of the words, into either step)", () => {
   expect(titles(node("create_draft").inputs).sort()).toEqual(["instanceId", "postHtml", "postTitle", "truncated"].sort());
   expect(titles(node("publish").inputs).sort()).toEqual(
-    ["draftAddress", "draftPostId", "instanceId", "postArtifactId", "postRepresentationRevisionId", "postTitle"].sort(),
+    ["declineNote", "draftAddress", "draftPostId", "instanceId", "postArtifactId", "postRepresentationRevisionId", "postTitle"].sort(),
   );
   const fromTheWords = (id) =>
     oas.data_flow_connections

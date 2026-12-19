@@ -61,6 +61,8 @@ const TITLE_WRAP = "post_title_wrap";
 const TITLE = "post_title";
 const HTML_STEP = "write_post_html";
 const CREATE = "create_draft";
+const DRAFT_WRAP = "draft_check_wrap";
+const DRAFT_CHECK = "draft_check";
 const DRAFT_BRANCH = "draft_branch";
 const PUBLISH = "publish";
 const WRITE = "write_address";
@@ -103,7 +105,11 @@ class RunRefused extends Error {
 const HTML_OF = (words) => `<p data-stand-in>${words}</p>`;
 
 /** A stand-in for the draft step's model answer: the site created the post as a draft. */
-const DRAFT_CREATED = { draftOutcome: "created", draftPostId: "501", draftAddress: "https://site.example/?p=501", summary: "Created draft 501." };
+const DRAFT_CREATED = { draftStatus: "draft", draftPostId: "501", draftAddress: "https://site.example/?p=501", summary: "Created draft 501." };
+
+/** The line the second card shows about a decline, for post `id`. */
+const DECLINE_NOTE = (id) =>
+  `If you choose Do not publish, post ${id} stays on the site as a draft, and the run ends. Running this agent again creates a second draft: publish or delete this one in WordPress instead.`;
 
 /** The review's answer for an approval of `targets`, as the host builds it. */
 const approval = (targets, comment = null) =>
@@ -405,7 +411,7 @@ test("after Regenerate and an approval of the successor, the read, the card's Po
     reviewDecision: approval([{ artifactId: ARTIFACT, representationRevisionId: SUCCESSOR }]),
   });
   expect(run.refusal).toBeNull();
-  expect(run.steps).toEqual([GATHER, REVIEW, RECORD, WRAP, CHECK, BRANCH, READ, TITLE_WRAP, TITLE, HTML_STEP, CREATE, DRAFT_BRANCH, PUBLISH]);
+  expect(run.steps).toEqual([GATHER, REVIEW, RECORD, WRAP, CHECK, BRANCH, READ, TITLE_WRAP, TITLE, HTML_STEP, CREATE, DRAFT_WRAP, DRAFT_CHECK, DRAFT_BRANCH, PUBLISH]);
   expect(run.reads, "the record before the review, then behind it the record and, after the check, the words, each once").toEqual(
     APPROVED_READS(SUCCESSOR),
   );
@@ -1031,7 +1037,7 @@ test("the publishing step and the write-back take the approved artifact and revi
   expect(writeTargetSource()).toEqual([`${READ}.artifactId`]);
   const cardInputs = (id) => (node(id).metadata.cinatra.publishRows ?? []).map((r) => r.input);
   expect(cardInputs(CREATE)).toEqual(["postTitle", "postHtml"]);
-  expect(cardInputs(PUBLISH)).toEqual(["postTitle", "draftPostId", "draftAddress"]);
+  expect(cardInputs(PUBLISH)).toEqual(["postTitle", "draftPostId", "draftAddress", "declineNote"]);
 });
 
 test("the read is the host's own content read of the approved revision, bound to the post type, behind the check (red: package code, a revision from the start inputs, or a read in front of the check)", () => {
@@ -1069,42 +1075,66 @@ test("a failed content read ends the run as a failure with the read's own error,
 // THE DRAFT FIRST (cinatra-ai/cinatra#6394). The application's former WordPress
 // publishing created the post as a draft; a person made it public later. The
 // flow keeps that: the draft step behind the first card creates the draft, and
-// only the publishing step behind the SECOND card makes it public. A draft
-// that was not created fails the run before the second card.
+// only the publishing step behind the SECOND card makes it public. The flow's
+// own check of the site's answer (draft_check) lets the run go on only when the
+// site reported the status draft and an id; the model step declares no outcome
+// of its own. Every other answer fails the run before the second card, with a
+// sentence that is true for that answer.
 
 test("a created draft goes on to the second card, which shows the title and the draft the publishing step makes public (red: the second card shows another draft, or the run publishes without it)", async () => {
   const run = await runToThePublishCard({
     reviewDecision: approval([{ artifactId: ARTIFACT, representationRevisionId: SUCCESSOR }]),
   });
   expect(run.refusal).toBeNull();
-  expect(run.steps.slice(-3)).toEqual([CREATE, DRAFT_BRANCH, PUBLISH]);
+  expect(run.steps.slice(-5)).toEqual([CREATE, DRAFT_WRAP, DRAFT_CHECK, DRAFT_BRANCH, PUBLISH]);
   expect(run.card).toEqual({
     Title: "The post's own title",
     "Draft id on the site": DRAFT_CREATED.draftPostId,
     "Draft address": DRAFT_CREATED.draftAddress,
+    "If you do not publish": DECLINE_NOTE("501"),
   });
   expect(run.publishInputs.draftPostId).toBe(DRAFT_CREATED.draftPostId);
   expect(Object.hasOwn(run.publishInputs, "postHtml"), "the body is not sent a second time").toBe(false);
 });
 
+const NOT_CREATED = "The post could not be created as a draft on the site, so nothing is published.";
+const UNCONFIRMED = (status, id) =>
+  `The site did not confirm the new post as a draft (it reported the status ${status} for post ${id}), so the post may already be visible on the site: check post ${id} there before you run this agent again.`;
+
 test.each([
-  ["failed", { draftOutcome: "failed", draftPostId: "", draftAddress: "", summary: "The site refused." }],
-  ["an outcome that is not exactly created", { draftOutcome: "Created", draftPostId: "501", draftAddress: "", summary: "" }],
-  ["no outcome", {}],
+  ["no post (the failure envelope)", { draftStatus: "", draftPostId: "", draftAddress: "", summary: "The site refused." }, "refuse_draft_not_created", NOT_CREATED],
+  ["no answer at all", {}, "refuse_draft_not_created", NOT_CREATED],
+  ["the status publish", { draftStatus: "publish", draftPostId: "77", draftAddress: "https://site.example/p77", summary: "" }, "refuse_draft_unconfirmed", UNCONFIRMED("publish", "77")],
+  ["no status, with an id", { draftStatus: "", draftPostId: "78", draftAddress: "", summary: "" }, "refuse_draft_unconfirmed", UNCONFIRMED("none reported", "78")],
+  ["the status Draft (not exactly draft)", { draftStatus: "Draft", draftPostId: "79", draftAddress: "", summary: "" }, "refuse_draft_unconfirmed", UNCONFIRMED("Draft", "79")],
+  ["the status draft with a blank id", { draftStatus: "draft", draftPostId: "  ", draftAddress: "", summary: "" }, "refuse_draft_unconfirmed", UNCONFIRMED("draft", "none reported")],
+  ["a status and an id no sentence should repeat", { draftStatus: "pub lish <b>", draftPostId: "80; drop", draftAddress: "", summary: "" }, "refuse_draft_unconfirmed", UNCONFIRMED("an unreadable status", "an unreadable id")],
 ])(
-  "a draft step that answers %s FAILS the run with one sentence before the second card: the publishing step and the write-back are never reached (red: a second card for no draft)",
-  async (_label, draftAnswer) => {
+  "a site answer with %s FAILS the run before the second card with a sentence that is true for it: the publishing step and the write-back are never reached (red: a second card without a confirmed draft, or \"nothing is published\" for a post that may be visible)",
+  async (_label, draftAnswer, refusalStep, sentence) => {
     const run = await runToThePublishCard({
       reviewDecision: approval([{ artifactId: ARTIFACT, representationRevisionId: SUCCESSOR }]),
       draftAnswer,
     });
     expect(run.draftCard, "the first card was shown").not.toBeNull();
-    expect(run.steps.slice(-3)).toEqual([CREATE, DRAFT_BRANCH, "refuse_draft_not_created"]);
+    expect(run.steps.slice(-5)).toEqual([CREATE, DRAFT_WRAP, DRAFT_CHECK, DRAFT_BRANCH, refusalStep]);
     expect(run.failure).toBeInstanceOf(RunRefused);
-    expect(run.refusal).toBe("The post could not be created as a draft on the site, so nothing is published.");
+    expect(run.refusal).toBe(sentence);
+    if (refusalStep === "refuse_draft_unconfirmed") expect(run.refusal).not.toMatch(/nothing is published/);
     expect(run.card, "no second card opens").toBeNull();
     expect(run.publishInputs).toBeNull();
     expect(run.steps).not.toContain(PUBLISH);
     expect(run.steps).not.toContain(WRITE);
   },
 );
+
+test("when the run-refuse call ever answers success, a post the site did not confirm as a draft still ends with a message that it may be visible (red: the fallback says nothing is published)", async () => {
+  const run = await runToThePublishCard({
+    reviewDecision: approval([{ artifactId: ARTIFACT, representationRevisionId: SUCCESSOR }]),
+    draftAnswer: { draftStatus: "publish", draftPostId: "77", draftAddress: "", summary: "" },
+    refuseCall: "answers",
+  });
+  expect(run.stoppedAt).toBe("draft_unconfirmed");
+  expect(run.refusal).toMatch(/may already be visible on the site/);
+  expect(run.refusal).not.toMatch(/nothing is published/);
+});
