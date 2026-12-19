@@ -12,6 +12,7 @@ import { expect, test } from "vitest";
 import {
   artifactDependencies,
   bridgeNode,
+  draftNode,
   consumedPrimitives,
   manifest,
   node,
@@ -89,16 +90,20 @@ test("the read is admitted by a declared artifact dependency", () => {
   }
 });
 
-test("the body the orchestration publishes is the HTML made from that read, not text of its own", () => {
+test("the body the draft step sends is the HTML made from that read, not text of its own", () => {
   const edges = oas.data_flow_connections;
   const into = (node, input) =>
     edges
       .filter((e) => e.destination_node.$component_ref === node && e.destination_input === input)
       .map((e) => `${e.source_node.$component_ref}.${e.source_output}`);
   expect(into("write_post_html", "postText"), "the pinned revision's text feeds the HTML step").toEqual(["read_post_text.text"]);
-  expect(into("publish", "postHtml"), "the HTML step's answer feeds the orchestration node").toEqual(["write_post_html.postHtml"]);
-  const system = bridgeNode().data.system;
-  expect(system, "the recipe forbids publishing anything but the HTML it is given").toMatch(
+  expect(into("create_draft", "postHtml"), "the HTML step's answer feeds the draft step").toEqual(["write_post_html.postHtml"]);
+  expect(into("publish", "postHtml"), "the publish step sends no body: the draft holds it").toEqual([]);
+  expect(bridgeNode().data.system, "the publish step sends no title or body").toMatch(
+    /Send no other argument: no title, no body, no excerpt, no date\./,
+  );
+  const system = draftNode().data.system;
+  expect(system, "the recipe forbids sending anything but the HTML it is given").toMatch(
     /You do NOT re-word, re-generate, summarise or extend `postHtml`/,
   );
 });
@@ -306,16 +311,16 @@ test("a cut-short read is never published as the pinned revision", () => {
     "the host's read reports truncation",
   ).toBeTruthy();
   expect(
-    titles(bridgeNode().inputs).includes("truncated"),
-    "the orchestration step is told about it",
+    titles(draftNode().inputs).includes("truncated"),
+    "the draft step is told about it",
   ).toBeTruthy();
   expect(
-    dataEdge("read_post_text", "truncated", "publish", "truncated"),
+    dataEdge("read_post_text", "truncated", "create_draft", "truncated"),
     "and it is actually wired, not merely declared",
   ).toBeTruthy();
-  const recipe = bridgeNode().data.system;
+  const recipe = draftNode().data.system;
   expect(recipe).toMatch(/When `truncated` is true/);
-  expect(recipe).toMatch(/Never publish a cut-short body/);
+  expect(recipe).toMatch(/Create nothing and return the failure envelope of Step 3 with a `summary` naming the truncation\./);
 });
 
 // The review pins one revision and the publish card shows what goes out
@@ -326,43 +331,44 @@ test("a cut-short read is never published as the pinned revision", () => {
 // the read step answers the title as plain text (the record's own title, else
 // a leading `# ` heading, never a `## ` one), the card shows it in its own row,
 // and the publishing step takes it from there and from nowhere else.
-test("the page's title is the title the title step answers, shown in its own row of the publish card", () => {
-  const publish = bridgeNode();
+test("the page's title is the title the title step answers, shown in its own row of both publish cards", () => {
+  expect((bridgeNode().metadata.cinatra.publishRows ?? []).map((r) => r.input), "the second card shows the title").toContain("postTitle");
+  expect(
+    dataEdge("post_title", "title", "publish", "postTitle"),
+    "the second card's title is the title step's answer",
+  ).toBeTruthy();
+  const publish = draftNode();
   const recipe = publish.data.system;
   const cardInputs = (publish.metadata.cinatra.publishRows ?? []).map((r) => r.input);
 
   // One source for the title, and it is a row of the card.
-  expect(recipe).toMatch(/The page's title is `postTitle`, exactly as given/);
+  expect(recipe).toMatch(/The post's title is `postTitle`, exactly as given/);
   expect(recipe).toMatch(/never take one from a section heading inside `postHtml`/);
   expect(recipe).not.toMatch(/first heading/);
   expect(cardInputs, "the card shows the title").toContain("postTitle");
   expect(cardInputs, "the card shows no copy of the words").not.toContain("postText");
   expect(
-    dataEdge("post_title", "title", "publish", "postTitle"),
+    dataEdge("post_title", "title", "create_draft", "postTitle"),
     "the shown title is the title step's answer, the same value the step sends",
   ).toBeTruthy();
   expect(
-    dataEdge("read_post_text", "text", "publish", "postText"),
-    "the publishing step takes no copy of the words",
+    dataEdge("read_post_text", "text", "create_draft", "postText"),
+    "the draft step takes no copy of the words",
   ).toBeFalsy();
   expect(cardInputs, "the card shows the HTML").toContain("postHtml");
   expect(
-    dataEdge("write_post_html", "postHtml", "publish", "postHtml"),
+    dataEdge("write_post_html", "postHtml", "create_draft", "postHtml"),
     "the shown HTML is the HTML step's answer, the same value the step sends",
   ).toBeTruthy();
 
-  // An empty title publishes nothing.
-  expect(recipe).toMatch(/When `postTitle` is empty[^]*?Publish nothing/);
+  // An empty title creates nothing.
+  expect(recipe).toMatch(/When `postTitle` is empty[^]*?Create nothing/);
 
   // The step is given no record of the artifact: only the title the card shows.
   expect(recipe).not.toMatch(/postArtifact\b(?!Id)/);
   expect(publish.data.user).not.toMatch(/postArtifact\b(?!Id)/);
-  expect(titles(publish.inputs).sort()).toEqual(
-    ["instanceId", "postArtifactId", "postHtml", "postRepresentationRevisionId", "postTitle", "truncated"].sort(),
-  );
-  const contentInputs = titles(publish.inputs).filter(
-    (t) => !["instanceId", "postArtifactId", "postRepresentationRevisionId", "truncated"].includes(t),
-  );
+  expect(titles(publish.inputs).sort()).toEqual(["instanceId", "postHtml", "postTitle", "truncated"].sort());
+  const contentInputs = titles(publish.inputs).filter((t) => !["instanceId", "truncated"].includes(t));
   expect(contentInputs, "every input the page is made of is a row of the card").toEqual(
     contentInputs.filter((t) => cardInputs.includes(t)),
   );
@@ -378,29 +384,29 @@ test("the record read after the review reaches only the check of the review's an
     for (const [from, to] of edges) if (from === id && !after.has(to)) (after.add(to), queue.push(to));
   }
   expect(after.has("publish"), "the publish step follows the review").toBe(true);
+  expect(after.has("create_draft"), "the draft step follows the review").toBe(true);
   const recordReads = [...after].filter((id) => node(id)?.data?.tool === "artifacts_get");
   expect(recordReads).toEqual(["read_post_record"]);
   const fromRecord = (oas.data_flow_connections ?? [])
     .filter((e) => refOf(e.source_node) === "read_post_record")
     .map((e) => `${refOf(e.destination_node)}.${e.destination_input}`);
   expect(fromRecord).toEqual(["review_answer_wrap.postRecord"]);
-  const intoPublish = (oas.data_flow_connections ?? [])
-    .filter((e) => refOf(e.destination_node) === "publish")
-    .map((e) => refOf(e.source_node));
-  for (const src of intoPublish) expect(["start", "read_post_text", "post_title", "write_post_html"], src).toContain(src);
+  for (const step of ["create_draft", "publish"]) {
+    const intoStep = (oas.data_flow_connections ?? [])
+      .filter((e) => refOf(e.destination_node) === step)
+      .map((e) => refOf(e.source_node));
+    for (const src of intoStep) expect(["start", "read_post_text", "post_title", "write_post_html", "create_draft"], src).toContain(src);
+  }
 });
 
-test("the page is published publicly — a draft has no address to write back", () => {
+test("the address written back is the public one: the publish step makes the draft PUBLICLY VISIBLE, and a draft has no address to write back", () => {
   const recipe = bridgeNode().data.system;
-  expect(recipe).toMatch(
-    /can make it PUBLICLY\nVISIBLE|can make it PUBLICLY VISIBLE/,
-  );
-  expect(recipe).toMatch(
-    /An ability whose only outcome is a draft does NOT satisfy this step/,
-  );
-  expect(recipe).toMatch(
-    /Only a page the site reports as publicly\npublished carries an address worth writing back\.|Only a page the site reports as publicly published carries an address worth writing back\./,
-  );
+  expect(recipe).toMatch(/can make it PUBLICLY VISIBLE/);
+  expect(recipe).toMatch(/An ability that creates a new post does NOT satisfy this step\./);
+  expect(recipe).toMatch(/Only a post the site made publicly published carries an address worth writing back\./);
+  // The draft step writes nothing back and answers no address patch.
+  expect(titles(draftNode().outputs)).toEqual(["draftOutcome", "draftPostId", "draftAddress", "summary"]);
+  expect(draftNode().data.system).not.toMatch(/addressPatch|wordpressPublished/);
 });
 
 test("the run reports the address as written only when a patch was built", () => {

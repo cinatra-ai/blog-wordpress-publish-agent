@@ -25,6 +25,12 @@
 //     takes the host's gate prefix, and the pack keeps no confirm step of its
 //     own in front of a publishing step.
 //
+// The pack declares TWO publishing steps (cinatra-ai/cinatra#6394): the draft
+// step (create_draft), behind the first card, creates the post as a draft, the
+// state the application's former WordPress publishing created a post in; the
+// publish step, behind the second card, makes that draft public. So making the
+// post public is the person's own decision on its own card.
+//
 // These cases restate those rules over this pack's own flow; they do not run
 // either reader. The kind gate in this repository's CI and the readers in
 // their own repositories stay the checks of record.
@@ -73,20 +79,21 @@ function carriersOf(key) {
   return found;
 }
 
-test("the publish step is the one step the application holds, declared as the compiler reads it", () => {
-  expect(publishingSteps(), "the steps that declare publishes: true").toEqual(["publish"]);
-  const publish = node("publish");
-  expect(
-    ACTION_KINDS.includes(publish.component_type),
-    "the publishing step is a kind that can be the publishing action",
-  ).toBe(true);
-  expect(topLevelIds(), "the publishing step is a top-level node of the flow").toContain("publish");
+test("the draft step and the publish step are the two steps the application holds, in that order, declared as the compiler reads it", () => {
+  expect(publishingSteps(), "the steps that declare publishes: true").toEqual(["create_draft", "publish"]);
+  for (const id of ["create_draft", "publish"]) {
+    expect(
+      ACTION_KINDS.includes(node(id).component_type),
+      `${id} is a kind that can be the publishing action`,
+    ).toBe(true);
+    expect(topLevelIds(), `${id} is a top-level node of the flow`).toContain(id);
+  }
   expect(
     has(cinatraOf(oas), "publishes"),
     "the flow root declares no publishes key",
   ).toBe(false);
   expect(carriersOf("publishes").sort(), "the nodes that declare publishes at all").toEqual(
-    ["publish", "write_address", "write_post_html"],
+    ["create_draft", "publish", "write_address", "write_post_html"],
   );
 });
 
@@ -119,8 +126,8 @@ test("no id in the flow takes the host's gate prefix", () => {
   expect(ids.filter((id) => id.startsWith(GATE_PREFIX))).toEqual([]);
 });
 
-test("the publishing step declares the rows the card shows, in the form the compiler accepts", () => {
-  const publish = node("publish");
+test.each(["create_draft", "publish"])("the publishing step %s declares the rows its card shows, in the form the compiler accepts", (id) => {
+  const publish = node(id);
   const rows = cinatraOf(publish).publishRows;
   expect(Array.isArray(rows), "publishRows is a list").toBe(true);
   expect(rows.length >= 1 && rows.length <= 4, "one to four rows").toBe(true);
@@ -141,13 +148,18 @@ test("the publishing step declares the rows the card shows, in the form the comp
     expect(shown, "no input is shown twice").not.toContain(row.input);
     shown.push(row.input);
   }
-  expect(carriersOf("publishRows"), "only the publishing step carries rows").toEqual(["publish"]);
+  expect(carriersOf("publishRows").sort(), "only the publishing steps carry rows").toEqual(["create_draft", "publish"]);
 });
 
-test("the card shows the title and the HTML that goes out, never an internal identifier", () => {
-  expect(cinatraOf(node("publish")).publishRows).toEqual([
+test("the first card shows the title and the HTML that goes out as a draft; the second shows the title and the draft it makes public, never an identifier of the application", () => {
+  expect(cinatraOf(node("create_draft")).publishRows).toEqual([
     { label: "Title", input: "postTitle" },
     { label: "Post HTML", input: "postHtml" },
+  ]);
+  expect(cinatraOf(node("publish")).publishRows).toEqual([
+    { label: "Title", input: "postTitle" },
+    { label: "Draft id on the site", input: "draftPostId" },
+    { label: "Draft address", input: "draftAddress" },
   ]);
 });
 
@@ -156,23 +168,28 @@ test("the card shows the title and the HTML that goes out, never an internal ide
 // (cinatra-ai/cinatra, packages/agents/src/publish-decision-actions.ts,
 // PUBLISH_SURFACED_VALUES_MAX_BYTES). The step takes what it sends and shows:
 // the title and the HTML, and no copy of the full text.
-test("the publishing step has no input that carries the full text of the post (red: postText, or a data edge from the read of the words, into the step)", () => {
+test("no publishing step has an input that carries the full text of the post (red: postText, or a data edge from the read of the words, into either step)", () => {
+  expect(titles(node("create_draft").inputs).sort()).toEqual(["instanceId", "postHtml", "postTitle", "truncated"].sort());
   expect(titles(node("publish").inputs).sort()).toEqual(
-    ["instanceId", "postArtifactId", "postHtml", "postRepresentationRevisionId", "postTitle", "truncated"].sort(),
+    ["draftAddress", "draftPostId", "instanceId", "postArtifactId", "postRepresentationRevisionId", "postTitle"].sort(),
   );
-  const fromTheWords = oas.data_flow_connections.filter(
-    (e) => e.source_node.$component_ref === "read_post_text" && e.destination_node.$component_ref === "publish",
-  );
-  expect(fromTheWords.map((e) => `${e.source_output}>${e.destination_input}`).sort()).toEqual([
+  const fromTheWords = (id) =>
+    oas.data_flow_connections
+      .filter((e) => e.source_node.$component_ref === "read_post_text" && e.destination_node.$component_ref === id)
+      .map((e) => `${e.source_output}>${e.destination_input}`)
+      .sort();
+  expect(fromTheWords("create_draft")).toEqual(["truncated>truncated"]);
+  expect(fromTheWords("publish")).toEqual([
     "artifactId>postArtifactId",
     "representationRevisionId>postRepresentationRevisionId",
-    "truncated>truncated",
   ]);
-  const titleInto = oas.data_flow_connections.filter((e) => e.destination_node.$component_ref === "publish" && e.destination_input === "postTitle");
-  expect(titleInto.map((e) => `${e.source_node.$component_ref}.${e.source_output}`), "the title is the title step's answer").toEqual([
-    "post_title.title",
-  ]);
-  expect(JSON.stringify(node("publish").data)).not.toMatch(/postText/);
+  for (const id of ["create_draft", "publish"]) {
+    const titleInto = oas.data_flow_connections.filter((e) => e.destination_node.$component_ref === id && e.destination_input === "postTitle");
+    expect(titleInto.map((e) => `${e.source_node.$component_ref}.${e.source_output}`), "the title is the title step's answer").toEqual([
+      "post_title.title",
+    ]);
+    expect(JSON.stringify(node(id).data)).not.toMatch(/postText/);
+  }
 });
 
 // Retired screen id: `@cinatra-ai/blog-wordpress-publish-agent:draft-confirm`.
@@ -240,12 +257,17 @@ test("the pack keeps no confirmation of its own in front of the publishing step"
   }
 });
 
-test("the step's prompt does not pause for a confirmation of its own", () => {
-  const system = node("publish").data.system;
-  expect(system).not.toMatch(/INTERRUPT/);
-  expect(system).not.toMatch(/HITL/);
-  expect(system, "the prompt says the person has already decided").toMatch(
-    /the person has already approved this publish/,
+test("neither step's prompt pauses for a confirmation of its own", () => {
+  for (const id of ["create_draft", "publish"]) {
+    const system = node(id).data.system;
+    expect(system).not.toMatch(/INTERRUPT/);
+    expect(system).not.toMatch(/HITL/);
+  }
+  expect(node("create_draft").data.system, "the draft prompt says the person has already decided").toMatch(
+    /That decision is the decision to create the draft\./,
+  );
+  expect(node("publish").data.system, "the publish prompt says the person has already decided").toMatch(
+    /the person has already approved making this draft public/,
   );
 });
 
@@ -264,23 +286,35 @@ const sectionOf = (pattern) =>
 const approvedIn = (section) =>
   [...String(section ?? "").matchAll(/approved"?: (true|false)/g)].map((m) => m[1]);
 
-test("the cut-short-read branch keeps the approval the card gave", () => {
-  const section = sectionOf(/When `truncated` is true/);
-  expect(section, "the prompt has a cut-short-read branch").toBeDefined();
-  expect(
-    approvedIn(section),
-    "the cut-short-read branch returns approved: true after the card approved",
-  ).toEqual(["true"]);
+/** The draft step's prompt section (one `### ` heading to the next) that `pattern` matches. */
+const draftSectionOf = (pattern) =>
+  node("create_draft")
+    .data.system.split(/\n(?=### )/)
+    .find((section) => pattern.test(section));
+
+test("the cut-short-read branch is the draft step's, and it creates nothing", () => {
+  const section = draftSectionOf(/When `truncated` is true/);
+  expect(section, "the draft prompt has a cut-short-read branch").toBeDefined();
+  expect(section).toMatch(/Create nothing/);
+  expect(section).toMatch(/the failure envelope of Step 3/);
+  expect(sectionOf(/When `truncated` is true/), "the publish step takes no read state").toBeUndefined();
 });
 
-test("the no-title branch keeps the approval the card gave and publishes nothing", () => {
-  const section = sectionOf(/When `postTitle` is empty/);
-  expect(section, "the prompt has a no-title branch").toBeDefined();
+test("the no-title branch is the draft step's, and it creates nothing", () => {
+  const section = draftSectionOf(/When `postTitle` is empty/);
+  expect(section, "the draft prompt has a no-title branch").toBeDefined();
+  expect(section).toMatch(/Create nothing/);
+  expect(section).toMatch(/the failure envelope of Step 3/);
+});
+
+test("the no-draft branch of the publish step keeps the approval the card gave and changes nothing", () => {
+  const section = sectionOf(/When `draftPostId` is empty/);
+  expect(section, "the prompt has a no-draft branch").toBeDefined();
   expect(
     approvedIn(section),
-    "the no-title branch returns approved: true after the card approved",
+    "the no-draft branch returns approved: true after the card approved",
   ).toEqual(["true"]);
-  expect(section).toMatch(/Publish nothing/);
+  expect(section).toMatch(/Change nothing/);
   expect(section).toMatch(/the failure envelope of Step 4/);
 });
 
@@ -391,7 +425,7 @@ test("the return step chooses the envelope by one rule, and only it sets address
   const text = sectionOf(/^### Step \d+ — return$/m);
   expect(text).toMatch(/Choose the envelope by one rule, from what the site returned:/);
   expect(text).toMatch(/- Complete: all three members of the patch are non-empty strings[^\n]*Return the published envelope\./);
-  expect(text).toMatch(/- Partial: the site reported the page as publicly published and returned its address or its own id, but not both\. Return the partial envelope\./);
+  expect(text).toMatch(/- Partial: the site made the post publicly published and returned its address or its own id, but not both\. Return the partial envelope\./);
   expect(text).toMatch(/- Nothing: [^\n]*Return the failure envelope\./);
   const outside = node("publish").data.system.replace(text, "");
   expect(
