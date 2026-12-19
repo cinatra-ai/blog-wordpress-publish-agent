@@ -37,18 +37,29 @@ export function passthroughNodes() {
   return out;
 }
 
+/** The LLM-bridge node `id` that is a declared publishing step, or null. */
+function publishingBridgeNode(id) {
+  const c = components[id];
+  if (c?.component_type !== "ApiNode") return null;
+  if (!String(c.url ?? "").includes("/api/llm-bridge")) return null;
+  if (c?.metadata?.cinatra?.publishes !== true) return null;
+  return { id, ...c };
+}
+
 /**
- * The LLM-bridge orchestration node: the model step that publishes. The flow has
- * a second model step, write_post_html, which writes the HTML and publishes
- * nothing; it is read by its id.
+ * The LLM-bridge orchestration node: the model step that makes the post public
+ * (publish). The flow has two other model steps, read by their ids:
+ * write_post_html writes the HTML and publishes nothing, and create_draft (see
+ * draftNode) creates the post as a draft behind the first card
+ * (cinatra-ai/cinatra#6394).
  */
 export function bridgeNode() {
-  for (const [id, c] of Object.entries(components)) {
-    if (c?.component_type !== "ApiNode") continue;
-    if (!String(c.url ?? "").includes("/api/llm-bridge")) continue;
-    if (c?.metadata?.cinatra?.publishes === true) return { id, ...c };
-  }
-  return null;
+  return publishingBridgeNode("publish");
+}
+
+/** The LLM-bridge node that creates the post as a draft behind the first card. */
+export function draftNode() {
+  return publishingBridgeNode("create_draft");
 }
 
 export const consumedPrimitives = () =>

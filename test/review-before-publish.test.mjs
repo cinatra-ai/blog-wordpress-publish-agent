@@ -107,12 +107,12 @@ test("the review shows no screen of the pack's own", () => {
   expect(Object.hasOwn(cinatraOf(oas), "hitlScreens")).toBe(false);
 });
 
-test("every way from the start to the publishing step passes the review", () => {
-  expect(publishingSteps(oas)).toEqual([PUBLISH]);
-  expect(reachableWithout(oas, null).has(PUBLISH), "the publishing step is reachable").toBe(true);
-  expect(reachableWithout(oas, REVIEW).has(PUBLISH), "without the review the publishing step is unreachable").toBe(
-    false,
-  );
+test("every way from the start to each publishing step passes the review", () => {
+  expect(publishingSteps(oas)).toEqual(["create_draft", PUBLISH]);
+  for (const step of publishingSteps(oas)) {
+    expect(reachableWithout(oas, null).has(step), `${step} is reachable`).toBe(true);
+    expect(reachableWithout(oas, REVIEW).has(step), `without the review ${step} is unreachable`).toBe(false);
+  }
 });
 
 test("the review comes before the publishing step, with the read of the post's record, then the check of the review's answer, then the read of the pinned words, between them", () => {

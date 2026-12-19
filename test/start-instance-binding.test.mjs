@@ -20,6 +20,7 @@ import { expect, test } from "vitest";
 
 import {
   bridgeNode,
+  draftNode,
   manifest,
   node,
   oas,
@@ -56,25 +57,25 @@ test("the connected site is the start input instanceId, the one name the host bi
   ).toEqual(["string"]);
 });
 
-test("the start input reaches the orchestration step on one edge under the same name", () => {
+test("the start input reaches the draft step and the orchestration step, one edge each, under the same name", () => {
   const edges = oas.data_flow_connections.filter(
     (e) =>
       e.source_node.$component_ref === "start" &&
       e.source_output === "instanceId",
   );
   expect(
-    edges.length,
+    edges.map((e) => `${e.destination_node.$component_ref}.${e.destination_input}`).sort(),
     "edges from the start step's instanceId output",
-  ).toBe(1);
-  expect(edges[0].destination_node.$component_ref).toBe("publish");
-  expect(edges[0].destination_input).toBe("instanceId");
+  ).toEqual(["create_draft.instanceId", "publish.instanceId"]);
   const publish = bridgeNode();
   expect(publish.id).toBe("publish");
-  expect(titles(publish.inputs)).toContain("instanceId");
-  expect(
-    instanceIdTypes(publish.inputs),
-    "the orchestration step's declaration of instanceId",
-  ).toEqual(["string"]);
+  for (const step of [draftNode(), publish]) {
+    expect(titles(step.inputs)).toContain("instanceId");
+    expect(
+      instanceIdTypes(step.inputs),
+      `${step.id}'s declaration of instanceId`,
+    ).toEqual(["string"]);
+  }
 });
 
 test("the orchestration step's prompt hands the model the input outside a template comment", () => {

@@ -7,8 +7,9 @@
 // two things the FLOW itself owes that rule, over cinatra/oas.json and
 // package.json:
 //
-//   1. The page is created in one step only, and that step is reached only
-//      through the steps in front of it. No step is a way round it; the one
+//   1. The post reaches the site in two steps only (cinatra-ai/cinatra#6394):
+//      the draft step creates it as a draft, and the publish step makes that
+//      draft public. Each is reached only through the steps in front of it. No step is a way round it; the one
 //      step that branches is the check of the review's answer, in front of the
 //      read of the words, and its other branches only fail the run (a run_refuse
 //      step, then a closing message); no other
@@ -72,6 +73,10 @@ const READ_TEXT = "read_post_text";
 const TITLE_WRAP = "post_title_wrap";
 const TITLE = "post_title";
 const WRITE_HTML = "write_post_html";
+const CREATE = "create_draft";
+const DRAFT_WRAP = "draft_check_wrap";
+const DRAFT_CHECK = "draft_check";
+const DRAFT_BRANCH = "draft_branch";
 const PUBLISH = "publish";
 const WRITE_BACK = "write_address";
 const END = "end";
@@ -87,6 +92,10 @@ const CHAIN = [
   TITLE_WRAP,
   TITLE,
   WRITE_HTML,
+  CREATE,
+  DRAFT_WRAP,
+  DRAFT_CHECK,
+  DRAFT_BRANCH,
   PUBLISH,
   WRITE_BACK,
   END,
@@ -98,7 +107,16 @@ const ENDINGS = [
   "post_under_review_missing",
   "post_record_missing",
   "review_names_no_revision",
+  "draft_not_created",
+  "draft_unconfirmed",
 ];
+// The branching step in front of each refusal: the check of the review's answer,
+// or, for a site answer that is not a confirmed draft, the branch behind the
+// flow's check of that answer.
+const BRANCH_OF = (id) => (id.startsWith("draft_") ? DRAFT_BRANCH : ANSWER_BRANCH);
+// The one refusal whose sentence names values of the run (the reported status
+// and id); its closing message says the same without them.
+const NAMED_REFUSAL = "draft_unconfirmed";
 // In front of each closing message, the step that fails the run with that
 // message's sentence through the host's run_refuse (cinatra#5107); the closing
 // message behind it runs only if that call ever answers success.
@@ -174,17 +192,30 @@ test("the flow is the one chain of steps this suite names, whose one branch (the
   expect(chainEdges.map((e) => `${e.from}>${e.to}`)).toEqual(CHAIN.slice(1).map((id, i) => `${CHAIN[i]}>${id}`));
   expect(chainEdges.filter((e) => e.branch !== undefined)).toEqual([
     { from: ANSWER_BRANCH, to: READ_TEXT, branch: "approved" },
+    { from: DRAFT_BRANCH, to: PUBLISH, branch: "draft" },
   ]);
   // Every other branch of the check goes to a step that fails the run with the
   // closing message's sentence, then to that closing message, which goes only
   // to the end.
-  expect(outOf(ANSWER_BRANCH).filter((e) => e.to !== READ_TEXT).map((e) => e.to).sort()).toEqual([...REFUSALS].sort());
+  expect(outOf(ANSWER_BRANCH).filter((e) => e.to !== READ_TEXT).map((e) => e.to).sort()).toEqual(
+    ENDINGS.filter((id) => BRANCH_OF(id) === ANSWER_BRANCH).map(REFUSAL_OF).sort(),
+  );
+  expect(outOf(DRAFT_BRANCH)).toEqual([
+    { from: DRAFT_BRANCH, to: PUBLISH, branch: "draft" },
+    { from: DRAFT_BRANCH, to: REFUSAL_OF("draft_not_created"), branch: "default" },
+    { from: DRAFT_BRANCH, to: REFUSAL_OF("draft_unconfirmed"), branch: "unconfirmed" },
+  ]);
   for (const id of ENDINGS) {
     const refusal = REFUSAL_OF(id);
     expect(steps[refusal].component_type, refusal).toBe("ApiNode");
     expect(steps[refusal].data.tool, refusal).toBe("run_refuse");
-    expect(steps[refusal].data.input, refusal).toEqual({ sentence: steps[id].message });
-    expect(into(refusal).map((e) => e.from), refusal).toEqual([ANSWER_BRANCH]);
+    if (id === NAMED_REFUSAL) {
+      expect(steps[refusal].data.input.sentence, refusal).toMatch(/\{\{ statusShown \}\}[^]*\{\{ idShown \}\}/);
+      expect(steps[id].message, id).toMatch(/may already be visible on the site/);
+    } else {
+      expect(steps[refusal].data.input, refusal).toEqual({ sentence: steps[id].message });
+    }
+    expect(into(refusal).map((e) => e.from), refusal).toEqual([BRANCH_OF(id)]);
     expect(outOf(refusal), refusal).toEqual([{ from: refusal, to: id, branch: undefined }]);
     expect(steps[id].component_type, id).toBe("OutputMessageNode");
     expect(into(id).map((e) => e.from), id).toEqual([refusal]);
@@ -194,8 +225,8 @@ test("the flow is the one chain of steps this suite names, whose one branch (the
     Object.entries(steps)
       .filter(([, c]) => c.component_type === "BranchingNode")
       .map(([id]) => id),
-    "the one branching step",
-  ).toEqual([ANSWER_BRANCH]);
+    "the two branching steps",
+  ).toEqual([ANSWER_BRANCH, DRAFT_BRANCH]);
   const odd = Object.values(steps).filter((c) => ["FlowNode", "Flow", "ParallelFlowNode"].includes(c.component_type));
   expect(odd).toEqual([]);
   // The one pause is the review in front of the read (review-before-publish.test.mjs).
@@ -206,24 +237,32 @@ test("the flow is the one chain of steps this suite names, whose one branch (the
   expect(steps[END].component_type).toBe("EndNode");
 });
 
-test("the publish step is reached only from the HTML step, which is reached only through the read of the pinned words and the title step behind it; the two are the only model steps, and only the publish step writes (red: a second way into the publish step, a third model step, or a writing HTML step)", () => {
-  expect(into(PUBLISH).map((e) => e.from)).toEqual([WRITE_HTML]);
+test("the publish step is reached only from the draft branch behind the flow's check of the draft step's answer, which is reached only from the HTML step, which is reached only through the read of the pinned words and the title step behind it; the three are the only model steps, and only the draft and publish steps write (red: a second way into the publish or draft step, a fourth model step, or a writing HTML step)", () => {
+  expect(into(PUBLISH)).toEqual([{ from: DRAFT_BRANCH, to: PUBLISH, branch: "draft" }]);
+  expect(into(DRAFT_BRANCH).map((e) => e.from)).toEqual([DRAFT_CHECK]);
+  expect(into(DRAFT_CHECK).map((e) => e.from)).toEqual([DRAFT_WRAP]);
+  expect(into(DRAFT_WRAP).map((e) => e.from)).toEqual([CREATE]);
+  expect(into(CREATE).map((e) => e.from)).toEqual([WRITE_HTML]);
   expect(into(WRITE_HTML).map((e) => e.from)).toEqual([TITLE]);
   expect(into(TITLE).map((e) => e.from)).toEqual([TITLE_WRAP]);
   expect(into(TITLE_WRAP).map((e) => e.from)).toEqual([READ_TEXT]);
-  expect(outOf(WRITE_HTML).map((e) => e.to)).toEqual([PUBLISH]);
+  expect(outOf(WRITE_HTML).map((e) => e.to)).toEqual([CREATE]);
+  expect(outOf(CREATE).map((e) => e.to)).toEqual([DRAFT_WRAP]);
   expect(outOf(PUBLISH).map((e) => e.to)).toEqual([WRITE_BACK]);
-  expect(apiSteps().filter(([, c]) => isModelStep(c)).map(([id]) => id).sort()).toEqual([PUBLISH, WRITE_HTML].sort());
+  expect(into(WRITE_BACK).map((e) => e.from), "the write-back follows only the publish step").toEqual([PUBLISH]);
+  expect(apiSteps().filter(([, c]) => isModelStep(c)).map(([id]) => id).sort()).toEqual([CREATE, PUBLISH, WRITE_HTML].sort());
   expect(steps[WRITE_HTML].metadata?.cinatra?.riskClass).toBe("read_only");
   expect(steps[WRITE_HTML].metadata?.cinatra?.publishes).toBe(false);
-  expect(publish.component_type).toBe("ApiNode");
-  expect(publish.metadata?.cinatra?.riskClass).toBe("write");
+  for (const step of [steps[CREATE], publish]) {
+    expect(step.component_type).toBe("ApiNode");
+    expect(step.metadata?.cinatra?.riskClass).toBe("write");
+  }
 });
 
-test("only the publish step names a tool of the WordPress connector, and it names the tools of SITE_TOOLS alone; no step names a tool the platform holds by its name (red: a connector tool named by any other step or another connector tool named by the publish step, or a held tool named by any step)", () => {
+test("only the draft and publish steps name a tool of the WordPress connector, and each names the tools of SITE_TOOLS alone; no step names a tool the platform holds by its name (red: a connector tool named by any other step or another connector tool named by either step, or a held tool named by any step)", () => {
   for (const [id, step] of apiSteps()) {
     const names = namesIn(step);
-    expect(names.filter((name) => name.startsWith("wordpress_")), id).toEqual(id === PUBLISH ? SITE_TOOLS : []);
+    expect(names.filter((name) => name.startsWith("wordpress_")), id).toEqual([CREATE, PUBLISH].includes(id) ? SITE_TOOLS : []);
     expect(names.filter((name) => OUTWARD.includes(name)), id).toEqual([]);
   }
 });
@@ -295,4 +334,80 @@ test("the publish step reaches the site through the host's own tool service, by 
   expect(consumed.filter((name) => name.startsWith("wordpress_")).sort()).toEqual(SITE_TOOLS);
   const dependsOn = (manifest.cinatra?.dependencies ?? []).map((d) => d.packageName);
   expect(dependsOn).toContain("@cinatra-ai/wordpress-mcp-connector");
+});
+
+// ---------------------------------------------------------------------------
+// 3. The draft first; public only on the person's decision (cinatra-ai/cinatra#6394)
+// ---------------------------------------------------------------------------
+//
+// The application's former WordPress publishing created the post as a DRAFT
+// (status "draft") and never made it public; a person did that later. The flow
+// keeps that rule: the draft step sends the status draft and never a status
+// that publishes, and only the publish step, which the application holds in
+// front of its own card, sets the status that publishes. So without the
+// person's decision on that card the post stays a draft; with it, the post is
+// published.
+
+test("without the person's decision on the second card the post is created as a draft; with it, it is published (red: the draft step publishes, the publish step is not held, or a way to the write-back passes round it)", () => {
+  const draft = steps[CREATE];
+  const draftRecipe = String(draft.data.system);
+  // The draft step: held in front of its own (first) card, sends the status draft, never one that publishes.
+  expect(draft.metadata.cinatra.publishes).toBe(true);
+  expect(draftRecipe).toMatch(/and the status `draft`>/);
+  expect(draftRecipe).toMatch(/Always send the status `draft` explicitly/);
+  expect(draftRecipe).toMatch(/Never send `publish`, `future`, `private` or `pending`, and never a publish date\./);
+  expect(draftRecipe).toMatch(/You never make the post public yourself\./);
+  expect(draftRecipe).not.toMatch(/the status value that publishes/);
+  // The publish step: the one step that sets the status that publishes, held in front of the second card.
+  expect(publish.metadata.cinatra.publishes).toBe(true);
+  expect(recipe()).toMatch(/exactly two arguments: the draft's id, draftPostId [^>]*and the status value that publishes the post publicly>/);
+  expect(recipe()).toMatch(/Without that decision you never run and the post stays a draft\./);
+  const setsPublish = apiSteps()
+    .filter(([, c]) => /the status value that publishes/.test(JSON.stringify(c.data ?? {})))
+    .map(([id]) => id);
+  expect(setsPublish, "only the publish step sets the status that publishes").toEqual([PUBLISH]);
+  // Every way to the public address and its write-back passes the publish step.
+  expect(into(WRITE_BACK).map((e) => e.from)).toEqual([PUBLISH]);
+  expect(into(PUBLISH).map((e) => e.from)).toEqual([DRAFT_BRANCH]);
+  // The second card shows the draft the step makes public.
+  expect(publish.metadata.cinatra.publishRows.map((r) => r.input)).toEqual(["postTitle", "draftPostId", "draftAddress", "declineNote"]);
+});
+
+// The site's answer is checked by the flow, not by the model's own verdict
+// (review of PR 86): the draft step reports the status and the id the site
+// returned; a template, a jq extract and a branch decide.
+
+const dataInto = (id) =>
+  (oas.data_flow_connections ?? [])
+    .filter((e) => refOf(e.destination_node) === id)
+    .map((e) => `${refOf(e.source_node)}.${e.source_output}->${e.destination_input}`)
+    .sort();
+
+test("the branch in front of the second card reads the flow's check of the site's status and id, never an outcome the model step declares (red: a self-declared outcome, or a branch fed by the model step)", () => {
+  expect(steps[CREATE].outputs.map((o) => o.title)).toEqual(["draftStatus", "draftPostId", "draftAddress", "summary"]);
+  expect(JSON.stringify(steps[CREATE])).not.toMatch(/draftOutcome/);
+  expect(dataInto(DRAFT_WRAP)).toEqual([`${CREATE}.draftPostId->draftPostId`, `${CREATE}.draftStatus->draftStatus`]);
+  expect(dataInto(DRAFT_CHECK)).toEqual([`${DRAFT_WRAP}.output->text`]);
+  expect(dataInto(DRAFT_BRANCH)).toEqual([`${DRAFT_CHECK}.verdict->verdict`]);
+  expect(steps[DRAFT_WRAP].component_type).toBe("PluginTemplateNode");
+  expect(steps[DRAFT_CHECK].component_type).toBe("PluginExtractNode");
+  expect(steps[DRAFT_BRANCH].mapping).toEqual({ draft: "draft", unconfirmed: "unconfirmed" });
+});
+
+test("the draft step's recipe reports the site's status exactly and never accepts a missing status (red: \"reported no status\" counted as a draft)", () => {
+  const draftRecipe = String(steps[CREATE].data.system);
+  expect(draftRecipe).toMatch(/the status the site returned for the new post \u2192 `draftStatus` \(exactly as the site returned it; the empty string when it returned none\)/);
+  expect(draftRecipe).toMatch(/Never write `draft` for a status the site did not return\./);
+  expect(draftRecipe).not.toMatch(/reported no status/);
+});
+
+test("the second card says what Do not publish leaves on the site, because the application gives the flow no step after a declined card (red: no such row, or a row fed by the model step)", () => {
+  const rows = publish.metadata.cinatra.publishRows;
+  expect(rows.length).toBe(4);
+  expect(rows[3]).toEqual({ label: "If you do not publish", input: "declineNote" });
+  expect(dataInto(PUBLISH).filter((e) => e.endsWith("->declineNote"))).toEqual([`${DRAFT_CHECK}.declineNote->declineNote`]);
+  expect(steps[DRAFT_CHECK].output_values.declineNote).toMatch(/stays on the site as a draft/);
+  expect(steps[DRAFT_CHECK].output_values.declineNote).toMatch(/Running this agent again creates a second draft/);
+  // No step follows a decline: the only edges out of the publish step go to the write-back.
+  expect(outOf(PUBLISH).map((e) => e.to)).toEqual([WRITE_BACK]);
 });

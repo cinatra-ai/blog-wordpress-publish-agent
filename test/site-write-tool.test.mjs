@@ -13,7 +13,7 @@
 
 import { expect, test } from "vitest";
 
-import { bridgeNode, consumedPrimitives, oasText } from "./__tests__/oas-contract.mjs";
+import { bridgeNode, consumedPrimitives, draftNode, oasText } from "./__tests__/oas-contract.mjs";
 
 const READ_TOOL = "wordpress_site_tool_call";
 const WRITE_TOOL = "wordpress_site_tool_write";
@@ -23,8 +23,11 @@ const system = () => bridgeNode().data.system;
 const blocks = () => system().split(/\n(?=#{2,3} )/);
 const block = (heading) => blocks().find((text) => heading.test(text.split("\n")[0])) ?? "";
 
-test("the tool discipline names the list tool and the write tool, and no other primitive", () => {
-  const discipline = block(/^## Tool discipline/);
+test.each([
+  ["the draft step", draftNode],
+  ["the publish step", bridgeNode],
+])("the tool discipline of %s names the list tool and the write tool, and no other primitive", (_label, stepOf) => {
+  const discipline = stepOf().data.system.split(/\n(?=#{2,3} )/).find((text) => /^## Tool discipline/.test(text.split("\n")[0])) ?? "";
   expect(discipline, "the section exists").not.toBe("");
   expect(discipline.includes(`${LIST_TOOL}({ instanceId })`)).toBeTruthy();
   expect(discipline.includes(`${WRITE_TOOL}({ instanceId, toolName, args })`)).toBeTruthy();
@@ -32,8 +35,14 @@ test("the tool discipline names the list tool and the write tool, and no other p
   expect(discipline, "the section still says there are two primitives").toMatch(/exactly these 2 primitives/);
 });
 
-test("the page is created with the write tool, after the listing, and the recipe says it is held", () => {
-  const create = block(/^### Step \d+ .* create the page/);
+test.each([
+  ["the draft step", draftNode, /^### Step \d+ .* create the draft/],
+  ["the publish step", bridgeNode, /^### Step \d+ .* make the draft public/],
+])("%s calls the write tool, after the listing, and its recipe says the call is held", (_label, stepOf, heading) => {
+  const system = () => stepOf().data.system;
+  const blocks = () => system().split(/\n(?=#{2,3} )/);
+  const block = (h) => blocks().find((text) => h.test(text.split("\n")[0])) ?? "";
+  const create = block(heading);
   expect(create, "the create step exists").not.toBe("");
   expect(create.includes(`${WRITE_TOOL}({`), "the create step calls the write tool").toBeTruthy();
   expect(create.includes(READ_TOOL), "the create step does not call the read proxy").toBeFalsy();

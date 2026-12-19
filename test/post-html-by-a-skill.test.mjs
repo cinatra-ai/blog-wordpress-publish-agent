@@ -5,9 +5,11 @@
 // headings and links as raw symbols. The conversion is agent work, not code:
 // one model step, write_post_html, guided by the skill this package declares
 // (@cinatra-ai/blog-post-html-skill), stands between the read of the approved
-// words and the publish card. The card shows its answer in its own row, and the
-// publish step sends exactly that answer. So the person approves the bytes that
-// go out.
+// words and the first publish card. The card shows its answer in its own row,
+// and the draft step behind that card (create_draft) sends exactly that answer;
+// the post is created as a draft, and the publishing step behind the second
+// card only makes that draft public (cinatra-ai/cinatra#6394), so it sends no
+// body. So the person approves the bytes that go out.
 //
 // How the application delivers the skill, read on cinatra-ai/cinatra main:
 //   - the model bridge resolves the package's ONE role-less runtime dependency
@@ -31,6 +33,7 @@ const HTML_STEP = "write_post_html";
 const READ = "read_post_text";
 const TITLE_WRAP = "post_title_wrap";
 const TITLE = "post_title";
+const CREATE = "create_draft";
 const PUBLISH = "publish";
 // The name ends in "-skill" (singular): that is the product's rule for a skill extension
 // (its naming test accepts a folder that ends in "-skill", and every pinned skill extension
@@ -66,18 +69,19 @@ test("the package ships no skill of its own (red: a SKILL.md or a skills folder 
   expect(JSON.stringify(manifest)).not.toMatch(/SKILL\.md/);
 });
 
-test("the HTML step sits between the read of the approved words (and the title step behind it) and the publish step, on the only way between them (red: another order, or a way round it)", () => {
+test("the HTML step sits between the read of the approved words (and the title step behind it) and the draft step, on the only way between them (red: another order, or a way round it)", () => {
   const order = (oas.nodes ?? []).map(refOf);
   expect(order.indexOf(TITLE_WRAP)).toBe(order.indexOf(READ) + 1);
   expect(order.indexOf(TITLE)).toBe(order.indexOf(TITLE_WRAP) + 1);
   expect(order.indexOf(HTML_STEP)).toBe(order.indexOf(TITLE) + 1);
-  expect(order.indexOf(PUBLISH)).toBe(order.indexOf(HTML_STEP) + 1);
+  expect(order.indexOf(CREATE)).toBe(order.indexOf(HTML_STEP) + 1);
   const edges = (oas.control_flow_connections ?? []).map((e) => `${refOf(e.from_node)}>${refOf(e.to_node)}`);
   expect(edges.filter((e) => e.startsWith(`${READ}>`))).toEqual([`${READ}>${TITLE_WRAP}`]);
   expect(edges.filter((e) => e.startsWith(`${TITLE_WRAP}>`))).toEqual([`${TITLE_WRAP}>${TITLE}`]);
   expect(edges.filter((e) => e.startsWith(`${TITLE}>`))).toEqual([`${TITLE}>${HTML_STEP}`]);
   expect(edges.filter((e) => e.endsWith(`>${HTML_STEP}`))).toEqual([`${TITLE}>${HTML_STEP}`]);
-  expect(edges.filter((e) => e.endsWith(`>${PUBLISH}`))).toEqual([`${HTML_STEP}>${PUBLISH}`]);
+  expect(edges.filter((e) => e.startsWith(`${HTML_STEP}>`))).toEqual([`${HTML_STEP}>${CREATE}`]);
+  expect(edges.filter((e) => e.endsWith(`>${CREATE}`))).toEqual([`${HTML_STEP}>${CREATE}`]);
 });
 
 test("the HTML step is a model step of this agent that the bridge can give its skill: agent_id, the model block, and no tool list (red: another agent id, no cinatra_llm, or a declared tool list that would remove the skill)", () => {
@@ -116,23 +120,25 @@ test("the HTML step takes the approved words and answers postHtml, and its promp
   expect(s.data.system).toMatch(/never change, add, remove or reorder a word of `postText`/);
 });
 
-test("the card shows the HTML in its own row, bound to postHtml, beside the title (red: no HTML row, or a row bound to another input)", () => {
-  expect(node(PUBLISH).metadata.cinatra.publishRows).toEqual([
+test("the first card shows the HTML in its own row, bound to postHtml, beside the title (red: no HTML row, or a row bound to another input)", () => {
+  expect(node(CREATE).metadata.cinatra.publishRows).toEqual([
     { label: "Title", input: "postTitle" },
     { label: "Post HTML", input: "postHtml" },
   ]);
-  expect(into(PUBLISH, "postHtml")).toEqual([`${HTML_STEP}.postHtml`]);
+  expect(into(CREATE, "postHtml")).toEqual([`${HTML_STEP}.postHtml`]);
+  expect(into(PUBLISH, "postHtml"), "the publishing step sends no body").toEqual([]);
 });
 
-test("the publish step sends postHtml unchanged as the page's body, and its prompt says so (red: postText as the body, a conversion of its own, or an empty body sent)", () => {
-  const publish = node(PUBLISH);
+test("the draft step sends postHtml unchanged as the post's body, and its prompt says so (red: postText as the body, a conversion of its own, or an empty body sent)", () => {
+  const publish = node(CREATE);
   expect(titles(publish.inputs)).toContain("postHtml");
+  expect(titles(node(PUBLISH).inputs)).not.toContain("postHtml");
   const system = publish.data.system;
-  expect(system).toMatch(/This is the ONLY body you publish, and you send it unchanged\./);
+  expect(system).toMatch(/This is the ONLY body you send, and you send it unchanged\./);
   expect(system).toMatch(/carrying postTitle as the title, postHtml unchanged as the body/);
   expect(system).not.toMatch(/postText as the body/);
   expect(system).toMatch(/you convert nothing yourself/);
-  expect(system).toMatch(/When `postHtml` is empty[^]*?Publish nothing/);
+  expect(system).toMatch(/When `postHtml` is empty[^]*?Create nothing/);
   expect(system).toMatch(/Never write HTML of your own\./);
   expect(system).not.toMatch(/postText/);
   expect(publish.data.user).not.toMatch(/postText/);
