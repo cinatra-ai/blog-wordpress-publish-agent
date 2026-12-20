@@ -1843,8 +1843,12 @@
           "riskClass": "read_only",
           "requiresApproval": false,
           "publishes": false,
+          "tools": [
+            "shell",
+            "container_skills"
+          ],
           "packageName": "@cinatra-ai/blog-wordpress-publish-agent",
-          "description": "One model step between the read of the approved words and the first publish card. It turns the approved markdown (postText) into the HTML of the page (postHtml) by the rules of the blog-post-html skill, which this package receives through its one declared runtime dependency of kind skill (@cinatra-ai/blog-post-html-skill); the application finds that skill by this step's agent_id. The step writes nothing and reaches no connector: data.toolbox_ids is the empty list, so the bridge offers it no MCP server and no connector tool, and the skill-read tool is the only tool it is offered. It deliberately declares NO metadata.cinatra.tools: a declared list, even an empty one, is a ceiling that also removes the application's built-in skill-read tool, and the step would then run without its skill. The HTML is shown on the first publish card in its own row, so the person approves the exact bytes that the create_draft step sends."
+          "description": "One model step between the read of the approved words and the first publish card. It turns the approved markdown (postText) into the HTML of the page (postHtml) by the rules of the blog-post-html skill, which this package receives through its one declared runtime dependency of kind skill (@cinatra-ai/blog-post-html-skill); the application finds that skill by this step's agent_id. The step writes nothing and reaches no connector: data.toolbox_ids is the empty list, so the bridge offers it no MCP server and no connector tool. metadata.cinatra.tools declares the whole tool offer of the step: the application's built-in skill tool by its kind (shell), and container_skills for a provider that delivers skills as container skills. No data tool is listed, because the step's text calls none. The HTML is shown on the first publish card in its own row, so the person approves the exact bytes that the create_draft step sends."
         }
       }
     },

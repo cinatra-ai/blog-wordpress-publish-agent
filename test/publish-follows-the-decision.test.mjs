@@ -321,6 +321,40 @@ test("the person's decision stands in front of the page, held by the application
   expect(create).toBeGreaterThan(confirmation);
 });
 
+// The kinds of the application's built-in tools that a step's list may name
+// (STEP_BUILTIN_TOOL_TYPES in core's packages/llm/src/index.ts; cinatra-ai/cinatra#6431).
+// They are not named in a step's text: `shell` is the skill tool, and
+// `container_skills` is the same skill for a provider that delivers skills as
+// container skills. A step that works by a skill names them in its list.
+const BUILTIN_KINDS = ["container_skills", "sandbox_execution", "shell", "web_search"];
+const SKILL_KINDS = ["container_skills", "shell"];
+
+test("every model step declares a well-formed tool list, and the list is exactly the tools its call names plus, for the one step that works by a skill, the skill kinds (red: a model step with no list, an empty list, a list that holds a tool its text does not name or misses one it names, a built-in kind on a step that has no skill, a duplicate, a blank, a name with a space or a capital)", () => {
+  const modelSteps = apiSteps().filter(([, c]) => isModelStep(c));
+  expect(modelSteps.map(([id]) => id).sort()).toEqual([CREATE, PUBLISH, WRITE_HTML].sort());
+  for (const [id, step] of modelSteps) {
+    const cinatra = step.metadata?.cinatra ?? {};
+    expect(Object.hasOwn(cinatra, "tools"), `${id} declares metadata.cinatra.tools`).toBe(true);
+    const list = cinatra.tools;
+    expect(Array.isArray(list), `${id}: the list is a list`).toBe(true);
+    expect(list.length, `${id}: the list is not empty`).toBeGreaterThan(0);
+    for (const name of list) {
+      expect(typeof name, `${id}: an entry is text`).toBe("string");
+      expect(name.trim(), `${id}: an entry is not blank`).not.toBe("");
+      expect(/\s/.test(name), `${id}: ${name} holds no space`).toBe(false);
+      expect(name, `${id}: ${name} is lower case`).toBe(name.toLowerCase());
+    }
+    expect(new Set(list).size, `${id}: no name twice`).toBe(list.length);
+    // Only the HTML step works by a skill (the application delivers it by the step's agent_id).
+    const kinds = id === WRITE_HTML ? SKILL_KINDS : [];
+    expect(list.filter((name) => BUILTIN_KINDS.includes(name)).sort(), `${id}: the built-in kinds in the list`).toEqual(kinds);
+    expect(list.includes("skill_file_read"), `${id}: the model-facing skill name does not select the skill tool`).toBe(false);
+    expect([...list].sort(), `${id}: the list is exactly the tools its call names, plus its skill kinds`).toEqual(
+      [...new Set([...namesIn(step), ...kinds])].sort(),
+    );
+  }
+});
+
 test("the publish step reaches the site through the host's own tool service, by the two tool names of SITE_TOOLS, and the manifest consumes both and depends on the connector (red: a toolbox on the step, a tool list that holds more than SITE_TOOLS, another tool name, a tool the manifest does not consume or a connector it does not depend on)", () => {
   expect(Object.hasOwn(publish.metadata.cinatra, "toolboxes")).toBe(false);
   // A list the step declares for its tool offer holds the site tools and no other.
