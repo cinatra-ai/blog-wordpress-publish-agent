@@ -16,12 +16,15 @@
 //     of kind skill by the step's agent_id
 //     (resolveDeclaredSkillEdgeForExtensionDir) and offers it to the model as
 //     the built-in skill-read tool;
-//   - a step that declares metadata.cinatra.tools gets that list as a ceiling,
-//     and a ceiling (even an empty one) also removes the built-in skill-read
-//     tool (restrictStepToolOffers; "the empty ceiling also drops the built-in
-//     skill-delivery tools" in step-tool-offer-policy.test.ts). So the HTML step
-//     declares NO tool list, and data.toolbox_ids: [] keeps every MCP server and
-//     connector tool away from it.
+//   - a step that declares metadata.cinatra.tools gets that list as a ceiling.
+//     The ceiling keeps the built-in skill tool only when the list names its
+//     KIND (restrictStepToolOffers; cinatra#6431): `shell` for a provider that
+//     reads the skill through the shell tool, and `container_skills` for a
+//     provider that delivers skills as container skills. The model-facing name
+//     skill_file_read does not select it. A provider that expands skills inline
+//     needs no tool. So the HTML step declares exactly those two kinds and no
+//     data tool (its text calls none), and data.toolbox_ids: [] keeps every MCP
+//     server and connector tool away from it.
 //
 // These cases read the flow and the manifest; they do not run the bridge.
 
@@ -84,18 +87,21 @@ test("the HTML step sits between the read of the approved words (and the title s
   expect(edges.filter((e) => e.endsWith(`>${CREATE}`))).toEqual([`${HTML_STEP}>${CREATE}`]);
 });
 
-test("the HTML step is a model step of this agent that the bridge can give its skill: agent_id, the model block, and no tool list (red: another agent id, no cinatra_llm, or a declared tool list that would remove the skill)", () => {
+test("the HTML step is a model step of this agent that the bridge can give its skill: agent_id, the model block, and a tool list of exactly the two skill kinds (red: another agent id, no cinatra_llm, no list, an empty list, the model-facing name skill_file_read, or a data tool in the list)", () => {
   const s = step();
   expect(s.component_type).toBe("ApiNode");
   expect(s.url).toBe("{{CINATRA_BASE_URL}}/api/llm-bridge");
   expect(s.data.agent_id, "the bridge finds the skill by this id").toBe(AGENT_DIR);
   expect(s.data.cinatra_llm).toEqual({ preferredProvider: "openai", preferredModel: "gpt-5.5" });
+  expect(Object.hasOwn(s.metadata.cinatra, "tools"), "the step declares its tool list").toBe(true);
   expect(
-    Object.hasOwn(s.metadata.cinatra, "tools"),
-    "no metadata.cinatra.tools: a declared list, even an empty one, also removes the skill-read tool",
-  ).toBe(false);
-  expect(s.metadata.cinatra.description).toMatch(/declares NO metadata\.cinatra\.tools/);
-  expect(s.metadata.cinatra.description).toMatch(/also removes the application's built-in skill-read tool/);
+    [...s.metadata.cinatra.tools].sort(),
+    "the skill tool by its kind, for each way a provider delivers a skill as a tool, and no data tool",
+  ).toEqual(["container_skills", "shell"]);
+  expect(s.metadata.cinatra.tools).not.toContain("skill_file_read");
+  expect(s.metadata.cinatra.description).toMatch(/metadata\.cinatra\.tools declares the whole tool offer/);
+  expect(s.metadata.cinatra.description).not.toMatch(/declares NO metadata\.cinatra\.tools/);
+  expect(s.metadata.cinatra.description).not.toMatch(/also removes the application's built-in skill-read tool/);
 });
 
 test("the HTML step is offered no connector or MCP tool and writes nothing (red: a toolbox, a toolboxes declaration, a passthrough tool, or a step that publishes or writes)", () => {
