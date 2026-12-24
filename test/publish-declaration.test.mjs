@@ -106,14 +106,19 @@ test("the HTML step publishes nothing, and says so", () => {
 });
 
 test("every step that can reach a connector declares publishes as a boolean", () => {
+  const checked = [];
   const undeclared = [];
   for (const [id, component] of Object.entries(components)) {
     if (!String(component?.component_type ?? "").endsWith("Node")) continue;
     if (NO_CONNECTOR_KINDS.includes(component.component_type)) continue;
     const cinatra = cinatraOf(component);
     if (cinatra.riskClass === "read_only") continue;
+    checked.push(id);
     if (typeof cinatra.publishes !== "boolean") undeclared.push(id);
   }
+  expect(checked, "the steps that the rule reads").toEqual(
+    expect.arrayContaining(["create_draft", "publish", "write_address"]),
+  );
   expect(undeclared, "steps the pack check would refuse as undeclared").toEqual([]);
 });
 
@@ -233,6 +238,7 @@ test("the pack keeps no confirmation of its own in front of the publishing step"
   const intoPublish = (oas.control_flow_connections ?? [])
     .filter((edge) => edge.to_node?.$component_ref === "publish")
     .map((edge) => components[edge.from_node?.$component_ref]?.component_type);
+  expect(intoPublish.length, "a control edge leads into the publishing step").toBeGreaterThan(0);
   expect(intoPublish, "the steps with a control edge into the publishing step").not.toContain(
     "InputMessageNode",
   );
@@ -399,8 +405,12 @@ const envelope = (name) => {
 };
 
 /** The members of the declared address patch. */
-const patchMembers = () =>
-  Object.keys(node("publish").outputs.find((o) => o.title === "addressPatch").json_schema.properties);
+const patchMembers = () => {
+  const members = Object.keys(node("publish").outputs.find((o) => o.title === "addressPatch").json_schema.properties);
+  // Every comparison with this list would hold trivially if the schema named no member.
+  expect(members.length, "the address patch declares members").toBeGreaterThan(0);
+  return members;
+};
 
 test("the return step documents a published, a partial and a failure envelope", () => {
   const envelopes = returnEnvelopes();
@@ -408,7 +418,9 @@ test("the return step documents a published, a partial and a failure envelope", 
 });
 
 test("every documented envelope is a valid answer under the declared outputs", () => {
-  for (const envelope of returnEnvelopes()) {
+  const envelopes = returnEnvelopes();
+  expect(envelopes).toHaveLength(3);
+  for (const envelope of envelopes) {
     expect(answerViolations(envelope)).toEqual([]);
   }
 });
@@ -482,8 +494,8 @@ test("the partial envelope keeps the returned receipt at the top level and an em
   expect(partial.addressWritten).toBe(false);
   expect(Object.keys(partial.addressPatch)).toEqual(patchMembers());
   expect(Object.values(partial.addressPatch).every((v) => v === "")).toBe(true);
-  expect(partial.publishedUrl, "the top-level address is what the site returned").not.toBe("");
-  expect(partial.publishedExternalId, "the top-level id is what the site returned").not.toBe("");
+  expect(partial.publishedUrl, "the top-level address is what the site returned").toMatch(/\S/);
+  expect(partial.publishedExternalId, "the top-level id is what the site returned").toMatch(/\S/);
   for (const answer of partialAnswers()) {
     expect(answerViolations(answer)).toEqual([]);
     expect(answer.addressWritten).toBe(false);
@@ -535,4 +547,31 @@ test("the write step writes the patch only when every declared member is non-emp
       .map((name) => `('${name}' in addressPatch and addressPatch['${name}'])`)
       .join(" and "),
   );
+});
+
+test("the draft step's documented envelopes carry exactly its declared outputs, and the failure envelope names no post", () => {
+  const draft = node("create_draft");
+  const declared = draft.outputs.map((o) => o.title).sort();
+  expect(declared).toEqual(["draftAddress", "draftPostId", "draftStatus", "summary"]);
+  const recipe = draft.data.system;
+  const createdAt = recipe.indexOf("The created envelope");
+  const failedAt = recipe.indexOf("The failure envelope, when no post was created");
+  expect(createdAt, "the recipe heads the created envelope").toBeGreaterThanOrEqual(0);
+  expect(failedAt, "the failure envelope is headed after the created one").toBeGreaterThan(createdAt);
+  // Each block is searched only in its own part of the recipe, so that one example
+  // can never stand in for the other.
+  const documented = (part, name) => {
+    const block = /```json\n([\s\S]*?)\n```/.exec(part);
+    expect(block, `the recipe spells out ${name}`).not.toBeNull();
+    return JSON.parse(block[1]);
+  };
+  const created = documented(recipe.slice(createdAt, failedAt), "the created envelope");
+  expect(Object.keys(created).sort()).toEqual(declared);
+  // A created post is reported with what the site returned: no value is blank.
+  for (const name of declared) expect(created[name], `the created envelope fills ${name}`).toMatch(/\S/);
+  const failed = documented(recipe.slice(failedAt).split(/\n(?=### )/)[0], "the failure envelope");
+  expect(Object.keys(failed).sort()).toEqual(declared);
+  // A failed creation reports no status, no id and no address, so the check behind
+  // the step can never take it for a draft.
+  expect([failed.draftStatus, failed.draftPostId, failed.draftAddress]).toEqual(["", "", ""]);
 });
