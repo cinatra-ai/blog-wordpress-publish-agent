@@ -536,3 +536,21 @@ test("the write step writes the patch only when every declared member is non-emp
       .join(" and "),
   );
 });
+
+test("the draft step's documented envelopes carry exactly its declared outputs, and the failure envelope names no post", () => {
+  const draft = node("create_draft");
+  const declared = draft.outputs.map((o) => o.title).sort();
+  expect(declared).toEqual(["draftAddress", "draftPostId", "draftStatus", "summary"]);
+  const documented = (lead) => {
+    const block = /```json\n([\s\S]*?)\n```/.exec(draft.data.system.slice(draft.data.system.indexOf(lead)));
+    expect(block, `the recipe spells out: ${lead}`).not.toBeNull();
+    return JSON.parse(block[1]);
+  };
+  const created = documented("The created envelope");
+  expect(Object.keys(created).sort()).toEqual(declared);
+  const failed = documented("The failure envelope, when no post was created");
+  expect(Object.keys(failed).sort()).toEqual(declared);
+  // A failed creation reports no status, no id and no address, so the check behind
+  // the step can never take it for a draft.
+  expect([failed.draftStatus, failed.draftPostId, failed.draftAddress]).toEqual(["", "", ""]);
+});
