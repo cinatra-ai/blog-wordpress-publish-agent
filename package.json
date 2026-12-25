@@ -5,7 +5,7 @@
   "description": "Publishes the blog post ARTIFACT revision a person continued with to a connected WordPress site and writes the site's address back onto that artifact. Takes an artifact reference (postArtifactId + postRepresentationRevisionId), opens a review of that revision first, and works on the revision that review approved (that revision, or the successor a Regenerate made). On the application's own publish card, which opens only after that review is approved, the person decides whether the post is created on the site; it is then created as a DRAFT through the WordPress connector's own site catalogue. Making the draft public is the person's separate decision on a second publish card; only then is its status set to publish and the address merged onto the artifact's data. A decline on the second card leaves the post a draft. Returns a receipt, never a new artifact.",
   "type": "module",
   "scripts": {
-    "test": "vitest run"
+    "test": "sh -c \"vitest run\""
   },
   "files": [
     "cinatra"
