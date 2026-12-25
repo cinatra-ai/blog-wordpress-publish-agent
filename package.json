@@ -10,14 +10,6 @@
   "files": [
     "cinatra"
   ],
-  "peerDependencies": {
-    "@cinatra-ai/sdk-extensions": "*"
-  },
-  "peerDependenciesMeta": {
-    "@cinatra-ai/sdk-extensions": {
-      "optional": true
-    }
-  },
   "devDependencies": {
     "vitest": "^4.0.0"
   },
