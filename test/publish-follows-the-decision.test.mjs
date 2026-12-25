@@ -39,8 +39,8 @@
 //   - OUTWARD below is a copy of the platform's list of the tools it holds
 //     for a decision by their names. It is a change detector: when the
 //     platform changes its list, this one is changed in the same commit.
-//   - This package's own CI classifies it as a source mirror and skips the
-//     standalone test step; the suite runs where the package is installed.
+//   - This package's own CI runs this suite, because its manifest names no
+//     package of the application; with such a peer that CI would skip it.
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
