@@ -66,6 +66,9 @@ test("the flow has exactly these steps", () => {
     "read_post_text": "ApiNode",
     "post_title_wrap": "PluginTemplateNode",
     "post_title": "PluginExtractNode",
+    "title_branch": "BranchingNode",
+    "fallback_title": "ApiNode",
+    "resolved_title": "PluginTemplateNode",
     "write_post_html": "ApiNode",
     "create_draft": "ApiNode",
     "draft_check_wrap": "PluginTemplateNode",
@@ -83,6 +86,10 @@ test("the flow has exactly these steps", () => {
 
 // The model steps, each with the tools it is offered.
 const MODEL_STEPS = {
+  "fallback_title": {
+    "tools": ["wordpress_site_tools_list", "wordpress_site_tool_call"],
+    "toolbox_ids": []
+  },
   "write_post_html": {
     "tools": [
       "shell",
@@ -226,6 +233,7 @@ test("each branching step knows these answers", () => {
       "no-artifact": "no-artifact",
       "no-record": "no-record"
     },
+    "title_branch": { "": "missing" },
     "draft_branch": {
       "draft": "draft",
       "unconfirmed": "unconfirmed"
@@ -266,7 +274,7 @@ test("these steps publish, each with these rows on its card, and these say that 
       }
     ]
   });
-  assert.deepEqual(saying(false).map(([id]) => id).sort(), ["write_address", "write_post_html"]);
+  assert.deepEqual(saying(false).map(([id]) => id).sort(), ["fallback_title", "write_address", "write_post_html"]);
 });
 
 test("one step is the review of the artifact, and it waits for an approval", () => {
@@ -309,7 +317,8 @@ test("the run ends on these values", () => {
 // recorded here. Any change of their words needs this copy changed in the same pull
 // request. This proves no single rule and searches for nothing.
 const TEXTS = {
-  description: `Publishes the blog post ARTIFACT revision a person continued with to a connected WordPress site, and writes the site's address back onto that artifact. The flow takes an artifact reference (postArtifactId + postRepresentationRevisionId), never raw text and never a blog record: the review's projection step reads the artifact's record (artifacts_get) and a step reads the approved revision's words (artifact_content_read), both through the host's dependency-scoped artifact reads admitted by this package's declared @cinatra-ai/blog-post-artifact edge; the page's title is the post's own title, read from the artifact's record right behind the review, so a title changed while the review was open is the title that goes out (or, only when the post has none, a leading \`# \` heading of the pinned words; never a \`## \` section heading), which the publish card shows in its own row beside the words; before the words are read the run parks on a review of exactly that revision (an InputMessageNode marked metadata.cinatra.artifactReview.targetsInput), so the application's artifact review is decided earlier in the same run; the review's answer names the revision the person approved (that revision, or the successor a Regenerate made), and the read, the publish card and the publish take that revision from the answer, never the revision the run started with; the flow's own check behind the review (a template step, a jq extract step and a branch; the package ships no code) reads the answer first, and an answer that is not an approval of exactly one revision of the post under review fails the run there with one sentence that says why (the host's run_refuse); after a refused review exactly one read-only read of the post's record still happens (the record read right behind the review), and nothing else is read: no content read follows, no publish card opens, the write-back never runs and nothing reaches the site; after that read a model step writes the approved words as the page's HTML by the rules of the blog-post-html skill (this package's one declared dependency of kind skill), and the publish card shows that HTML in its own row beside the title and the words; two steps reach the site, each declared publishes: true, so the application holds the run in front of each until a person decides on its own publish card, and nothing reaches the site before the first decision: after Publish on the first card (title and HTML) the create_draft step creates the post AS A DRAFT, with exactly that HTML as its body, the state the application's former WordPress publishing created a post in; making it public is the person's separate, explicit decision on the second card (title, the draft's id and address): only after Publish there does the publish step set the draft's status to publish, and a decline leaves the post a draft; both steps use only the WordPress connector's own site catalogue (wordpress_site_tools_list + wordpress_site_tool_write); the flow's own check of the site's answer (a template, a jq extract and a branch) goes on to the second card only when the site reported the status draft and an id; a post the site did not confirm as a draft fails the run with a sentence that names its status and id and says it may already be visible, and no post at all fails it with the sentence that the post could not be created as a draft; neither opens a second card; the second card also says that Do not publish leaves the post a draft on the site and that a new run creates a second draft; a deterministic step behind the publish step merges the public address onto the artifact's data through objects_update. The publish returns a receipt, never a new artifact.`,
+  description: `Publishes the blog post ARTIFACT revision a person continued with to a connected WordPress site, and writes the site's address back onto that artifact. The flow takes an artifact reference (postArtifactId + postRepresentationRevisionId), never raw text and never a blog record: the review's projection step reads the artifact's record (artifacts_get) and a step reads the approved revision's words (artifact_content_read), both through the host's dependency-scoped artifact reads admitted by this package's declared @cinatra-ai/blog-post-artifact edge; the page's title is the post's own title, read from the artifact's record right behind the review, so a title changed while the review was open is the title that goes out (or, only when the post has none, a leading \`# \` heading of the pinned words; never a \`## \` section heading). If neither supplies a title, a read-only model step follows the skill to find one on the connected site. The first card shows the resulting title beside the HTML; before the words are read the run parks on a review of exactly that revision (an InputMessageNode marked metadata.cinatra.artifactReview.targetsInput), so the application's artifact review is decided earlier in the same run; the review's answer names the revision the person approved (that revision, or the successor a Regenerate made), and the read, the publish card and the publish take that revision from the answer, never the revision the run started with; the flow's own check behind the review (a template step, a jq extract step and a branch; the package ships no code) reads the answer first, and an answer that is not an approval of exactly one revision of the post under review fails the run there with one sentence that says why (the host's run_refuse); after a refused review exactly one read-only read of the post's record still happens (the record read right behind the review), and nothing else is read: no content read follows, no publish card opens, the write-back never runs and nothing reaches the site; after that read a model step writes the approved words as the page's HTML by the rules of the blog-post-html skill (this package's one declared dependency of kind skill), and the publish card shows that HTML in its own row beside the title and the words; two steps write to the site, each declared publishes: true, so the application holds the run in front of each until a person decides on its own publish card, and nothing is written to the site before the first decision: after Publish on the first card (title and HTML) the create_draft step creates the post AS A DRAFT, with exactly that HTML as its body, the state the application's former WordPress publishing created a post in; making it public is the person's separate, explicit decision on the second card (title, the draft's id and address): only after Publish there does the publish step set the draft's status to publish, and a decline leaves the post a draft; both steps use only the WordPress connector's own site catalogue (wordpress_site_tools_list + wordpress_site_tool_write); the flow's own check of the site's answer (a template, a jq extract and a branch) goes on to the second card only when the site reported the status draft and an id; a post the site did not confirm as a draft fails the run with a sentence that names its status and id and says it may already be visible, and no post at all fails it with the sentence that the post could not be created as a draft; neither opens a second card; the second card also says that Do not publish leaves the post a draft on the site and that a new run creates a second draft; a deterministic step behind the publish step merges the public address onto the artifact's data through objects_update. The publish returns a receipt, never a new artifact.`,
+  fallback_title: `Follow only the section "A title for a post that has none" of the @cinatra-ai/blog-post-html-skill skill. Use only wordpress_site_tools_list and wordpress_site_tool_call to read the connected WordPress site identified by instanceId. Never write to the site. Return only {"postTitle": <string>}. If you cannot read the site, return {"postTitle": ""}.`,
   write_post_html: `You turn the approved markdown of one blog post into the HTML of a WordPress page. Return a single JSON object {postHtml} — nothing else.
 
 # Write the post's HTML
@@ -336,7 +345,7 @@ The application asks the person before this step runs: it holds the run in front
 
 ## What you are given
 
-- \`postTitle: string\` — THE POST'S TITLE, already chosen for you by the deterministic step in front of you: the post's own title, or a leading \`# \` heading of the pinned words when the post has none. The publish card shows it in its own row. Use it exactly as given. It may be empty.
+- \`postTitle: string\` — THE POST'S TITLE, already resolved from the record, a leading heading or the skill's fallback. The publish card shows it in its own row. Use it exactly as given. It may be empty.
 - \`postHtml: string\` — THE BODY: the HTML of the words of the revision the review approved, already written for you by the model step in front of you (the step that follows the blog-post-html skill). The publish card shows it in its own row, so it is exactly what the person approved. This is the ONLY body you send, and you send it unchanged.
 - \`truncated: boolean\` — whether the read of the approved words came back cut short. See Step 0.
 - \`instanceId: string\` — the connected WordPress site.
@@ -441,7 +450,7 @@ The post is already on the site AS A DRAFT: the step in front of you created it,
 
 - \`postArtifactId: string\` — the blog post artifact (\`@cinatra-ai/blog-post-artifact:post\`).
 - \`postRepresentationRevisionId: string\` — THE REVISION THE REVIEW APPROVED, the revision the draft was created from. It is pinned; nothing later is published.
-- \`postTitle: string\` — the post's title, as the first card showed it and as the draft carries it. The second card shows it in its own row. It may be empty.
+- \`postTitle: string\` — the post's title, as the first card showed it and as the draft carries it. The second card shows it in its own row. A draft was created only with a nonempty title.
 - \`draftPostId: string\` — THE DRAFT YOU MAKE PUBLIC: the site's own id for the draft the step in front of you created. The second card shows it in its own row.
 - \`draftAddress: string\` — the address the site returned for that draft. The second card shows it in its own row. It may be empty.
 - \`instanceId: string\` — the connected WordPress site.
@@ -594,9 +603,10 @@ test("the steps run in this order and hand on these values", () => {
     "draft_check_wrap > draft_check",
     "draft_not_created > end",
     "draft_unconfirmed > end",
+    "fallback_title > resolved_title",
     "gather_review_target > review_post",
     "post_record_missing > end",
-    "post_title > write_post_html",
+    "post_title > title_branch",
     "post_title_wrap > post_title",
     "post_under_review_missing > end",
     "publish > write_address",
@@ -609,6 +619,7 @@ test("the steps run in this order and hand on these values", () => {
     "refuse_review_approved_other_artifact > review_approved_other_artifact",
     "refuse_review_names_no_revision > review_names_no_revision",
     "refuse_review_not_approved > review_not_approved",
+    "resolved_title > write_post_html",
     "review_answer_branch.approved > read_post_text",
     "review_answer_branch.default > refuse_review_names_no_revision",
     "review_answer_branch.no-artifact > refuse_post_under_review_missing",
@@ -622,6 +633,8 @@ test("the steps run in this order and hand on these values", () => {
     "review_not_approved > end",
     "review_post > read_post_record",
     "start > gather_review_target",
+    "title_branch.default > resolved_title",
+    "title_branch.missing > fallback_title",
     "write_address > end",
     "write_post_html > create_draft",
   ]);
@@ -635,9 +648,10 @@ test("the steps run in this order and hand on these values", () => {
     "draft_check.statusShown > refuse_draft_unconfirmed.statusShown",
     "draft_check.verdict > draft_branch.verdict",
     "draft_check_wrap.output > draft_check.text",
+    "fallback_title.postTitle > resolved_title.fallbackTitle",
     "gather_review_target.reviewTargets > review_post.reviewTargets",
-    "post_title.title > create_draft.postTitle",
-    "post_title.title > publish.postTitle",
+    "post_title.title > resolved_title.title",
+    "post_title.title > title_branch.title",
     "post_title_wrap.output > post_title.text",
     "publish.addressPatch > write_address.addressPatch",
     "publish.addressWritten > end.addressWritten",
@@ -654,6 +668,8 @@ test("the steps run in this order and hand on these values", () => {
     "read_post_text.text > post_title_wrap.text",
     "read_post_text.text > write_post_html.postText",
     "read_post_text.truncated > create_draft.truncated",
+    "resolved_title.output > create_draft.postTitle",
+    "resolved_title.output > publish.postTitle",
     "review_answer_check.artifactId > read_post_text.artifactId",
     "review_answer_check.recordTitle > post_title_wrap.recordTitle",
     "review_answer_check.representationRevisionId > read_post_text.representationRevisionId",
@@ -672,6 +688,7 @@ test("the steps run in this order and hand on these values", () => {
     "start.cinatra_run_id > refuse_review_not_approved.cinatra_run_id",
     "start.cinatra_run_id > write_address.cinatra_run_id",
     "start.instanceId > create_draft.instanceId",
+    "start.instanceId > fallback_title.instanceId",
     "start.instanceId > publish.instanceId",
     "start.postArtifactId > gather_review_target.postArtifactId",
     "start.postArtifactId > read_post_record.postArtifactId",

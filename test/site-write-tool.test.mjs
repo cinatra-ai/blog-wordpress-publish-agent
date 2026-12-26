@@ -4,8 +4,7 @@
 // abilities only. Creating the page is a write that publishes, so the recipe
 // calls `wordpress_site_tool_write`, which the application holds for the
 // person's recorded decision on an agent run. Listing the site's catalogue is a
-// read and stays on `wordpress_site_tools_list`. The package declares exactly
-// the two tools the recipe calls.
+// read and stays on `wordpress_site_tools_list`. Only the title fallback uses the read proxy.
 //
 // Like the other suites of this package, these cases read the manifest and the
 // flow; the pack ships no runtime of its own. The recipe's steps are found by
@@ -13,7 +12,7 @@
 
 import { expect, test } from "vitest";
 
-import { bridgeNode, consumedPrimitives, draftNode, oasText } from "./__tests__/oas-contract.mjs";
+import { bridgeNode, consumedPrimitives, draftNode, components, oasText } from "./__tests__/oas-contract.mjs";
 
 const READ_TOOL = "wordpress_site_tool_call";
 const WRITE_TOOL = "wordpress_site_tool_write";
@@ -56,14 +55,15 @@ test.each([
   expect(system().indexOf(find) < system().indexOf(create), "the listing comes before the create call").toBeTruthy();
 });
 
-test("the read proxy is named nowhere in the flow", () => {
-  expect(oasText().includes(READ_TOOL), "the flow never names the read proxy").toBeFalsy();
+test("only the title fallback names the read proxy", () => {
+  const readers = Object.keys(components).filter((id) => JSON.stringify(components[id]).includes(READ_TOOL));
+  expect(readers).toEqual(["fallback_title"]);
   expect(oasText().includes(WRITE_TOOL), "the flow names the write tool").toBeTruthy();
 });
 
-test("the package consumes the list tool and the write tool, not the read proxy", () => {
+test("the package consumes the list, write and read tools", () => {
   const consumed = consumedPrimitives();
   expect(consumed.includes(LIST_TOOL)).toBeTruthy();
   expect(consumed.includes(WRITE_TOOL)).toBeTruthy();
-  expect(consumed.includes(READ_TOOL), "the read proxy is not consumed").toBeFalsy();
+  expect(consumed.includes(READ_TOOL), "the read proxy is consumed").toBeTruthy();
 });

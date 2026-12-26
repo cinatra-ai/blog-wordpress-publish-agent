@@ -93,7 +93,7 @@ test("the draft step and the publish step are the two steps the application hold
     "the flow root declares no publishes key",
   ).toBe(false);
   expect(carriersOf("publishes").sort(), "the nodes that declare publishes at all").toEqual(
-    ["create_draft", "publish", "write_address", "write_post_html"],
+    ["create_draft", "fallback_title", "publish", "write_address", "write_post_html"],
   );
 });
 
@@ -191,8 +191,8 @@ test("no publishing step has an input that carries the full text of the post (re
   ]);
   for (const id of ["create_draft", "publish"]) {
     const titleInto = oas.data_flow_connections.filter((e) => e.destination_node.$component_ref === id && e.destination_input === "postTitle");
-    expect(titleInto.map((e) => `${e.source_node.$component_ref}.${e.source_output}`), "the title is the title step's answer").toEqual([
-      "post_title.title",
+    expect(titleInto.map((e) => `${e.source_node.$component_ref}.${e.source_output}`), "the title is the resolved title").toEqual([
+      "resolved_title.output",
     ]);
     expect(JSON.stringify(node(id).data)).not.toMatch(/postText/);
   }

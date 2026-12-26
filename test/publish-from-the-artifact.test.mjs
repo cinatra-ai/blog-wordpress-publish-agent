@@ -331,11 +331,11 @@ test("a cut-short read is never published as the pinned revision", () => {
 // the read step answers the title as plain text (the record's own title, else
 // a leading `# ` heading, never a `## ` one), the card shows it in its own row,
 // and the publishing step takes it from there and from nowhere else.
-test("the page's title is the title the title step answers, shown in its own row of both publish cards", () => {
+test("the page's title is the title both routes pass through, shown in its own row of both publish cards", () => {
   expect((bridgeNode().metadata.cinatra.publishRows ?? []).map((r) => r.input), "the second card shows the title").toContain("postTitle");
   expect(
-    dataEdge("post_title", "title", "publish", "postTitle"),
-    "the second card's title is the title step's answer",
+    dataEdge("resolved_title", "output", "publish", "postTitle"),
+    "the second card's title is the resolved title",
   ).toBeTruthy();
   const publish = draftNode();
   const recipe = publish.data.system;
@@ -348,8 +348,8 @@ test("the page's title is the title the title step answers, shown in its own row
   expect(cardInputs, "the card shows the title").toContain("postTitle");
   expect(cardInputs, "the card shows no copy of the words").not.toContain("postText");
   expect(
-    dataEdge("post_title", "title", "create_draft", "postTitle"),
-    "the shown title is the title step's answer, the same value the step sends",
+    dataEdge("resolved_title", "output", "create_draft", "postTitle"),
+    "the shown title is the resolved title, the same value the step sends",
   ).toBeTruthy();
   expect(
     dataEdge("read_post_text", "text", "create_draft", "postText"),
@@ -395,7 +395,7 @@ test("the record read after the review reaches only the check of the review's an
     const intoStep = (oas.data_flow_connections ?? [])
       .filter((e) => refOf(e.destination_node) === step)
       .map((e) => refOf(e.source_node));
-    for (const src of intoStep) expect(["start", "read_post_text", "post_title", "write_post_html", "create_draft", "draft_check"], src).toContain(src);
+    for (const src of intoStep) expect(["start", "read_post_text", "resolved_title", "write_post_html", "create_draft", "draft_check"], src).toContain(src);
   }
 });
 
