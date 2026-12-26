@@ -9,12 +9,8 @@
 //
 //   1. The post reaches the site in two steps only (cinatra-ai/cinatra#6394):
 //      the draft step creates it as a draft, and the publish step makes that
-//      draft public. Each is reached only through the steps in front of it. No step is a way round it; the one
-//      step that branches is the check of the review's answer, in front of the
-//      read of the words, and its other branches only fail the run (a run_refuse
-//      step, then a closing message); no other
-//      step names a tool of the WordPress connector, and no step names a tool
-//      the platform holds for a decision by its name.
+//      draft public. The optional title lookup can only read the site.
+//      No route bypasses either decision.
 //   2. The person's decision stands in front of the page, in the form the pack
 //      holds it: either the step declares that it publishes and the
 //      application asks on its own card before the step runs, or the step's
@@ -72,6 +68,9 @@ const ANSWER_BRANCH = "review_answer_branch";
 const READ_TEXT = "read_post_text";
 const TITLE_WRAP = "post_title_wrap";
 const TITLE = "post_title";
+const TITLE_BRANCH = "title_branch";
+const FALLBACK = "fallback_title";
+const RESOLVED = "resolved_title";
 const WRITE_HTML = "write_post_html";
 const CREATE = "create_draft";
 const DRAFT_WRAP = "draft_check_wrap";
@@ -91,6 +90,8 @@ const CHAIN = [
   READ_TEXT,
   TITLE_WRAP,
   TITLE,
+  TITLE_BRANCH,
+  RESOLVED,
   WRITE_HTML,
   CREATE,
   DRAFT_WRAP,
@@ -182,16 +183,19 @@ const publish = steps[PUBLISH];
 // 1. One step creates the page, and it is reached only through the steps in front of it
 // ---------------------------------------------------------------------------
 
-test("the flow is the one chain of steps this suite names, whose one branch (the check of the review's answer) only ends the run, with no nested flow (red: a step added or removed, an edge around the publish step, another branching step or branch, a nested flow or a second pause)", () => {
+test("only the title lookup can leave the publishing path and rejoin it", () => {
   const nodeIds = (oas.nodes ?? []).map(refOf);
-  expect([...nodeIds].sort()).toEqual([...CHAIN, ...REFUSALS, ...ENDINGS].sort());
-  expect(Object.keys(steps).sort()).toEqual([...CHAIN, ...REFUSALS, ...ENDINGS].sort());
+  expect([...nodeIds].sort()).toEqual([...CHAIN, FALLBACK, ...REFUSALS, ...ENDINGS].sort());
+  expect(Object.keys(steps).sort()).toEqual([...CHAIN, FALLBACK, ...REFUSALS, ...ENDINGS].sort());
   expect(refOf(oas.start_node)).toBe(START);
-  const offChain = [...REFUSALS, ...ENDINGS];
+  expect(into(FALLBACK)).toEqual([{ from: TITLE_BRANCH, to: FALLBACK, branch: "missing" }]);
+  expect(outOf(FALLBACK)).toEqual([{ from: FALLBACK, to: RESOLVED, branch: undefined }]);
+  const offChain = [FALLBACK, ...REFUSALS, ...ENDINGS];
   const chainEdges = edges.filter((e) => !offChain.includes(e.to) && !offChain.includes(e.from));
   expect(chainEdges.map((e) => `${e.from}>${e.to}`)).toEqual(CHAIN.slice(1).map((id, i) => `${CHAIN[i]}>${id}`));
   expect(chainEdges.filter((e) => e.branch !== undefined)).toEqual([
     { from: ANSWER_BRANCH, to: READ_TEXT, branch: "approved" },
+    { from: TITLE_BRANCH, to: RESOLVED, branch: "default" },
     { from: DRAFT_BRANCH, to: PUBLISH, branch: "draft" },
   ]);
   // Every other branch of the check goes to a step that fails the run with the
@@ -225,8 +229,8 @@ test("the flow is the one chain of steps this suite names, whose one branch (the
     Object.entries(steps)
       .filter(([, c]) => c.component_type === "BranchingNode")
       .map(([id]) => id),
-    "the two branching steps",
-  ).toEqual([ANSWER_BRANCH, DRAFT_BRANCH]);
+    "the three branching steps",
+  ).toEqual([ANSWER_BRANCH, TITLE_BRANCH, DRAFT_BRANCH]);
   const odd = Object.values(steps).filter((c) => ["FlowNode", "Flow", "ParallelFlowNode"].includes(c.component_type));
   expect(odd).toEqual([]);
   // The one pause is the review in front of the read (review-before-publish.test.mjs).
@@ -237,20 +241,22 @@ test("the flow is the one chain of steps this suite names, whose one branch (the
   expect(steps[END].component_type).toBe("EndNode");
 });
 
-test("the publish step is reached only from the draft branch behind the flow's check of the draft step's answer, which is reached only from the HTML step, which is reached only through the read of the pinned words and the title step behind it; the three are the only model steps, and only the draft and publish steps write (red: a second way into the publish or draft step, a fourth model step, or a writing HTML step)", () => {
+test("both title routes lead through HTML and the draft check, and only the draft and publish model steps write", () => {
   expect(into(PUBLISH)).toEqual([{ from: DRAFT_BRANCH, to: PUBLISH, branch: "draft" }]);
   expect(into(DRAFT_BRANCH).map((e) => e.from)).toEqual([DRAFT_CHECK]);
   expect(into(DRAFT_CHECK).map((e) => e.from)).toEqual([DRAFT_WRAP]);
   expect(into(DRAFT_WRAP).map((e) => e.from)).toEqual([CREATE]);
   expect(into(CREATE).map((e) => e.from)).toEqual([WRITE_HTML]);
-  expect(into(WRITE_HTML).map((e) => e.from)).toEqual([TITLE]);
+  expect(into(WRITE_HTML).map((e) => e.from)).toEqual([RESOLVED]);
+  expect(into(RESOLVED).map((e) => e.from)).toEqual([TITLE_BRANCH, FALLBACK]);
+  expect(into(TITLE_BRANCH).map((e) => e.from)).toEqual([TITLE]);
   expect(into(TITLE).map((e) => e.from)).toEqual([TITLE_WRAP]);
   expect(into(TITLE_WRAP).map((e) => e.from)).toEqual([READ_TEXT]);
   expect(outOf(WRITE_HTML).map((e) => e.to)).toEqual([CREATE]);
   expect(outOf(CREATE).map((e) => e.to)).toEqual([DRAFT_WRAP]);
   expect(outOf(PUBLISH).map((e) => e.to)).toEqual([WRITE_BACK]);
   expect(into(WRITE_BACK).map((e) => e.from), "the write-back follows only the publish step").toEqual([PUBLISH]);
-  expect(apiSteps().filter(([, c]) => isModelStep(c)).map(([id]) => id).sort()).toEqual([CREATE, PUBLISH, WRITE_HTML].sort());
+  expect(apiSteps().filter(([, c]) => isModelStep(c)).map(([id]) => id).sort()).toEqual([CREATE, FALLBACK, PUBLISH, WRITE_HTML].sort());
   expect(steps[WRITE_HTML].metadata?.cinatra?.riskClass).toBe("read_only");
   expect(steps[WRITE_HTML].metadata?.cinatra?.publishes).toBe(false);
   for (const step of [steps[CREATE], publish]) {
@@ -259,10 +265,12 @@ test("the publish step is reached only from the draft branch behind the flow's c
   }
 });
 
-test("only the draft and publish steps name a tool of the WordPress connector, and each names the tools of SITE_TOOLS alone; no step names a tool the platform holds by its name (red: a connector tool named by any other step or another connector tool named by either step, or a held tool named by any step)", () => {
+const READ_TOOLS = ["wordpress_site_tool_call", "wordpress_site_tools_list"];
+
+test("only the title lookup and the two publishing steps name site tools, and only the publishing steps name the write tool", () => {
   for (const [id, step] of apiSteps()) {
     const names = namesIn(step);
-    expect(names.filter((name) => name.startsWith("wordpress_")), id).toEqual([CREATE, PUBLISH].includes(id) ? SITE_TOOLS : []);
+    expect(names.filter((name) => name.startsWith("wordpress_")), id).toEqual(id === FALLBACK ? READ_TOOLS : [CREATE, PUBLISH].includes(id) ? SITE_TOOLS : []);
     expect(names.filter((name) => OUTWARD.includes(name)), id).toEqual([]);
   }
 });
@@ -325,13 +333,13 @@ test("the person's decision stands in front of the page, held by the application
 // (STEP_BUILTIN_TOOL_TYPES in core's packages/llm/src/index.ts; cinatra-ai/cinatra#6431).
 // They are not named in a step's text: `shell` is the skill tool, and
 // `container_skills` is the same skill for a provider that delivers skills as
-// container skills. A step that works by a skill names them in its list.
+// container skills. The HTML step names them in its list.
 const BUILTIN_KINDS = ["container_skills", "sandbox_execution", "shell", "web_search"];
 const SKILL_KINDS = ["container_skills", "shell"];
 
-test("every model step declares a well-formed tool list, and the list is exactly the tools its call names plus, for the one step that works by a skill, the skill kinds (red: a model step with no list, an empty list, a list that holds a tool its text does not name or misses one it names, a built-in kind on a step that has no skill, a duplicate, a blank, a name with a space or a capital)", () => {
+test("every model step declares a well-formed tool list, and the list is exactly the tools its call names plus, for the HTML step, the skill kinds (red: a model step with no list, an empty list, a list that holds a tool its text does not name or misses one it names, a built-in kind on a step that has no skill, a duplicate, a blank, a name with a space or a capital)", () => {
   const modelSteps = apiSteps().filter(([, c]) => isModelStep(c));
-  expect(modelSteps.map(([id]) => id).sort()).toEqual([CREATE, PUBLISH, WRITE_HTML].sort());
+  expect(modelSteps.map(([id]) => id).sort()).toEqual([CREATE, FALLBACK, PUBLISH, WRITE_HTML].sort());
   for (const [id, step] of modelSteps) {
     const cinatra = step.metadata?.cinatra ?? {};
     expect(Object.hasOwn(cinatra, "tools"), `${id} declares metadata.cinatra.tools`).toBe(true);
@@ -365,7 +373,7 @@ test("the publish step reaches the site through the host's own tool service, by 
   for (const name of SITE_TOOLS) expect(recipe()).toContain(name);
   const consumed = (manifest.cinatra?.consumes ?? []).map((c) => c.primitive);
   for (const name of SITE_TOOLS) expect(consumed).toContain(name);
-  expect(consumed.filter((name) => name.startsWith("wordpress_")).sort()).toEqual(SITE_TOOLS);
+  expect(consumed.filter((name) => name.startsWith("wordpress_")).sort()).toEqual([...new Set([...SITE_TOOLS, ...READ_TOOLS])].sort());
   const dependsOn = (manifest.cinatra?.dependencies ?? []).map((d) => d.packageName);
   expect(dependsOn).toContain("@cinatra-ai/wordpress-mcp-connector");
 });

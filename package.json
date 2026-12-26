@@ -71,6 +71,10 @@
         "requirement": "required"
       },
       {
+        "primitive": "wordpress_site_tool_call",
+        "requirement": "required"
+      },
+      {
         "primitive": "wordpress_site_tool_write",
         "requirement": "required"
       }
