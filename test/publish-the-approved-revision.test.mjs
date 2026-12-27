@@ -59,6 +59,7 @@ const BRANCH = "review_answer_branch";
 const READ = "read_post_text";
 const TITLE_WRAP = "post_title_wrap";
 const TITLE = "post_title";
+const TITLE_BRANCH = "title_branch";
 const HTML_STEP = "write_post_html";
 const CREATE = "create_draft";
 const DRAFT_WRAP = "draft_check_wrap";
@@ -411,7 +412,7 @@ test("after Regenerate and an approval of the successor, the read, the card's Po
     reviewDecision: approval([{ artifactId: ARTIFACT, representationRevisionId: SUCCESSOR }]),
   });
   expect(run.refusal).toBeNull();
-  expect(run.steps).toEqual([GATHER, REVIEW, RECORD, WRAP, CHECK, BRANCH, READ, TITLE_WRAP, TITLE, HTML_STEP, CREATE, DRAFT_WRAP, DRAFT_CHECK, DRAFT_BRANCH, PUBLISH]);
+  expect(run.steps).toEqual([GATHER, REVIEW, RECORD, WRAP, CHECK, BRANCH, READ, TITLE_WRAP, TITLE, TITLE_BRANCH, HTML_STEP, CREATE, DRAFT_WRAP, DRAFT_CHECK, DRAFT_BRANCH, PUBLISH]);
   expect(run.reads, "the record before the review, then behind it the record and, after the check, the words, each once").toEqual(
     APPROVED_READS(SUCCESSOR),
   );
@@ -487,21 +488,27 @@ test("a post with no title of its own takes a leading `# ` heading of the approv
   expect(run.draftInputs.postHtml, "the heading stays in the HTML of the words").toBe(HTML_OF(WORDS[SUCCESSOR]));
 });
 
-test("a post with no title of its own and only `## ` sections gets an empty title, never a section heading (red: the first section heading as the title)", async () => {
+// The draft step's stand-in answers a created draft here, so only the flow's own branch can stop the run.
+test.each(["   ", null])("a post with no title of its own (%j) and only `## ` sections ends the run before the HTML, the card and the draft, and never takes a section heading (red: the run reaches the draft step)", async (recordTitle) => {
   const run = await runToThePublishCard({
     reviewDecision: approval([{ artifactId: ARTIFACT, representationRevisionId: ORIGINAL }]),
-    recordTitle: "   ",
+    recordTitle,
     words: DRAFTED,
+    draftAnswer: DRAFT_CREATED,
   });
-  expect(run.card.Title).toBe("");
-  expect(run.publishInputs.postTitle).toBe("");
-  expect(run.draftInputs.postHtml).toBe(HTML_OF(DRAFTED[ORIGINAL]));
+  expect(run.steps.slice(run.steps.indexOf(TITLE))).toEqual([TITLE, TITLE_BRANCH, "refuse_draft_not_created"]);
+  expect(run.stoppedAt).toBe("refuse_draft_not_created");
+  expect(run.htmlInput).toBeNull();
+  expect(run.draftInputs).toBeNull();
+  expect(run.draftCard).toBeNull();
+  expect(run.publishInputs).toBeNull();
 });
 
 /** Runs the flow for an approval of the SUCCESSOR with the record read behind
  *  the review answering `postRecord` and the content read answering `words`;
  *  answers the title and the words the run hands on (or the closing message
- *  that ended it) and the content reads it made. */
+ *  that ended it) and the content reads it made. A post without a title ends
+ *  the run before the HTML step, so its words go nowhere: the text is null. */
 async function readStep({ postRecord, words = DRAFTED[SUCCESSOR] }) {
   const run = await runToThePublishCard({
     reviewDecision: approval([{ artifactId: ARTIFACT, representationRevisionId: SUCCESSOR }]),
@@ -509,6 +516,11 @@ async function readStep({ postRecord, words = DRAFTED[SUCCESSOR] }) {
     record: (artifactId, step) => (step === GATHER ? { artifactId, title: "T" } : postRecord),
   });
   const reads = run.reads.filter((r) => r.read === "content").map((r) => r.representationRevisionId);
+  if (run.steps.includes(TITLE_BRANCH) && !run.steps.includes(HTML_STEP)) {
+    expect(run.stoppedAt).toBe("refuse_draft_not_created");
+    expect(run.draftInputs).toBeNull();
+    return { result: { title: "", text: run.htmlInput }, refusal: null, reads };
+  }
   if (run.refusal !== null) return { result: null, refusal: run.refusal, reads };
   expect(run.failure).toBeNull();
   return { result: { title: run.publishInputs.postTitle, text: run.htmlInput }, refusal: null, reads };
@@ -607,7 +619,7 @@ test.each([
 ])("with no record title, the words %j give the title %j", async (words, expected) => {
   const step = await readStep({ postRecord: recordOf(null), words });
   expect(step.result.title).toBe(expected);
-  expect(step.result.text).toBe(words);
+  expect(step.result.text).toBe(expected === "" ? null : words);
 });
 
 // CommonMark names its white space exactly: a blank line holds only spaces
@@ -629,7 +641,7 @@ test.each(UNICODE_WHITE_SPACE)(
     for (const words of [`${ws}\n# Later`, `${ws}${ws}\n\n# Later`, ` ${ws}\t\n# Later`]) {
       const step = await readStep({ postRecord: recordOf(null), words });
       expect(step.result.title, JSON.stringify(words)).toBe("");
-      expect(step.result.text).toBe(words);
+      expect(step.result.text).toBeNull();
     }
   },
 );
@@ -648,7 +660,7 @@ test.each(UNICODE_WHITE_SPACE)(
     for (const [words, expected] of cases) {
       const step = await readStep({ postRecord: recordOf(null), words });
       expect(step.result.title, JSON.stringify(words)).toBe(expected);
-      expect(step.result.text).toBe(words);
+      expect(step.result.text).toBe(expected === "" ? null : words);
     }
   },
 );
@@ -677,7 +689,9 @@ test("the record read is the host's artifacts_get of the artifact under review, 
   expect(oas.control_flow_connections.filter((e) => refOf(e.to_node) === READ).map((e) => refOf(e.from_node))).toEqual([BRANCH]);
   expect(out(READ)).toEqual([TITLE_WRAP]);
   expect(out(TITLE_WRAP)).toEqual([TITLE]);
-  expect(out(TITLE)).toEqual([HTML_STEP]);
+  expect(out(TITLE)).toEqual([TITLE_BRANCH]);
+  expect(out(TITLE_BRANCH, "default")).toEqual([HTML_STEP]);
+  expect(out(TITLE_BRANCH, "missing")).toEqual(["refuse_draft_not_created"]);
   expect(node(WRAP).component_type).toBe("PluginTemplateNode");
   expect(node(CHECK).component_type).toBe("PluginExtractNode");
   expect(node(BRANCH).component_type).toBe("BranchingNode");

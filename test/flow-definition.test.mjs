@@ -66,6 +66,7 @@ test("the flow has exactly these steps", () => {
     "read_post_text": "ApiNode",
     "post_title_wrap": "PluginTemplateNode",
     "post_title": "PluginExtractNode",
+    "title_branch": "BranchingNode",
     "write_post_html": "ApiNode",
     "create_draft": "ApiNode",
     "draft_check_wrap": "PluginTemplateNode",
@@ -226,6 +227,7 @@ test("each branching step knows these answers", () => {
       "no-artifact": "no-artifact",
       "no-record": "no-record"
     },
+    "title_branch": { "": "missing" },
     "draft_branch": {
       "draft": "draft",
       "unconfirmed": "unconfirmed"
@@ -596,7 +598,7 @@ test("the steps run in this order and hand on these values", () => {
     "draft_unconfirmed > end",
     "gather_review_target > review_post",
     "post_record_missing > end",
-    "post_title > write_post_html",
+    "post_title > title_branch",
     "post_title_wrap > post_title",
     "post_under_review_missing > end",
     "publish > write_address",
@@ -622,6 +624,8 @@ test("the steps run in this order and hand on these values", () => {
     "review_not_approved > end",
     "review_post > read_post_record",
     "start > gather_review_target",
+    "title_branch.default > write_post_html",
+    "title_branch.missing > refuse_draft_not_created",
     "write_address > end",
     "write_post_html > create_draft",
   ]);
@@ -638,6 +642,7 @@ test("the steps run in this order and hand on these values", () => {
     "gather_review_target.reviewTargets > review_post.reviewTargets",
     "post_title.title > create_draft.postTitle",
     "post_title.title > publish.postTitle",
+    "post_title.title > title_branch.title",
     "post_title_wrap.output > post_title.text",
     "publish.addressPatch > write_address.addressPatch",
     "publish.addressWritten > end.addressWritten",

@@ -36,6 +36,7 @@ const HTML_STEP = "write_post_html";
 const READ = "read_post_text";
 const TITLE_WRAP = "post_title_wrap";
 const TITLE = "post_title";
+const TITLE_BRANCH = "title_branch";
 const CREATE = "create_draft";
 const PUBLISH = "publish";
 // The name ends in "-skill" (singular): that is the product's rule for a skill extension
@@ -76,13 +77,15 @@ test("the HTML step sits between the read of the approved words (and the title s
   const order = (oas.nodes ?? []).map(refOf);
   expect(order.indexOf(TITLE_WRAP)).toBe(order.indexOf(READ) + 1);
   expect(order.indexOf(TITLE)).toBe(order.indexOf(TITLE_WRAP) + 1);
-  expect(order.indexOf(HTML_STEP)).toBe(order.indexOf(TITLE) + 1);
+  expect(order.indexOf(TITLE_BRANCH)).toBe(order.indexOf(TITLE) + 1);
+  expect(order.indexOf(HTML_STEP)).toBe(order.indexOf(TITLE_BRANCH) + 1);
   expect(order.indexOf(CREATE)).toBe(order.indexOf(HTML_STEP) + 1);
   const edges = (oas.control_flow_connections ?? []).map((e) => `${refOf(e.from_node)}>${refOf(e.to_node)}`);
   expect(edges.filter((e) => e.startsWith(`${READ}>`))).toEqual([`${READ}>${TITLE_WRAP}`]);
   expect(edges.filter((e) => e.startsWith(`${TITLE_WRAP}>`))).toEqual([`${TITLE_WRAP}>${TITLE}`]);
-  expect(edges.filter((e) => e.startsWith(`${TITLE}>`))).toEqual([`${TITLE}>${HTML_STEP}`]);
-  expect(edges.filter((e) => e.endsWith(`>${HTML_STEP}`))).toEqual([`${TITLE}>${HTML_STEP}`]);
+  expect(edges.filter((e) => e.startsWith(`${TITLE}>`))).toEqual([`${TITLE}>${TITLE_BRANCH}`]);
+  expect(edges.filter((e) => e.startsWith(`${TITLE_BRANCH}>`))).toEqual([`${TITLE_BRANCH}>${HTML_STEP}`, `${TITLE_BRANCH}>refuse_draft_not_created`]);
+  expect(edges.filter((e) => e.endsWith(`>${HTML_STEP}`))).toEqual([`${TITLE_BRANCH}>${HTML_STEP}`]);
   expect(edges.filter((e) => e.startsWith(`${HTML_STEP}>`))).toEqual([`${HTML_STEP}>${CREATE}`]);
   expect(edges.filter((e) => e.endsWith(`>${CREATE}`))).toEqual([`${HTML_STEP}>${CREATE}`]);
 });

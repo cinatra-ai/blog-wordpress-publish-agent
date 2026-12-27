@@ -72,6 +72,7 @@ const ANSWER_BRANCH = "review_answer_branch";
 const READ_TEXT = "read_post_text";
 const TITLE_WRAP = "post_title_wrap";
 const TITLE = "post_title";
+const TITLE_BRANCH = "title_branch";
 const WRITE_HTML = "write_post_html";
 const CREATE = "create_draft";
 const DRAFT_WRAP = "draft_check_wrap";
@@ -91,6 +92,7 @@ const CHAIN = [
   READ_TEXT,
   TITLE_WRAP,
   TITLE,
+  TITLE_BRANCH,
   WRITE_HTML,
   CREATE,
   DRAFT_WRAP,
@@ -182,7 +184,7 @@ const publish = steps[PUBLISH];
 // 1. One step creates the page, and it is reached only through the steps in front of it
 // ---------------------------------------------------------------------------
 
-test("the flow is the one chain of steps this suite names, whose one branch (the check of the review's answer) only ends the run, with no nested flow (red: a step added or removed, an edge around the publish step, another branching step or branch, a nested flow or a second pause)", () => {
+test("the flow is the one chain of steps this suite names, whose branches only end the run or go on along the chain, with no nested flow (red: a step added or removed, an edge around the publish step, another branching step or branch, a nested flow or a second pause)", () => {
   const nodeIds = (oas.nodes ?? []).map(refOf);
   expect([...nodeIds].sort()).toEqual([...CHAIN, ...REFUSALS, ...ENDINGS].sort());
   expect(Object.keys(steps).sort()).toEqual([...CHAIN, ...REFUSALS, ...ENDINGS].sort());
@@ -192,6 +194,7 @@ test("the flow is the one chain of steps this suite names, whose one branch (the
   expect(chainEdges.map((e) => `${e.from}>${e.to}`)).toEqual(CHAIN.slice(1).map((id, i) => `${CHAIN[i]}>${id}`));
   expect(chainEdges.filter((e) => e.branch !== undefined)).toEqual([
     { from: ANSWER_BRANCH, to: READ_TEXT, branch: "approved" },
+    { from: TITLE_BRANCH, to: WRITE_HTML, branch: "default" },
     { from: DRAFT_BRANCH, to: PUBLISH, branch: "draft" },
   ]);
   // Every other branch of the check goes to a step that fails the run with the
@@ -200,6 +203,10 @@ test("the flow is the one chain of steps this suite names, whose one branch (the
   expect(outOf(ANSWER_BRANCH).filter((e) => e.to !== READ_TEXT).map((e) => e.to).sort()).toEqual(
     ENDINGS.filter((id) => BRANCH_OF(id) === ANSWER_BRANCH).map(REFUSAL_OF).sort(),
   );
+  expect(outOf(TITLE_BRANCH)).toEqual([
+    { from: TITLE_BRANCH, to: WRITE_HTML, branch: "default" },
+    { from: TITLE_BRANCH, to: REFUSAL_OF("draft_not_created"), branch: "missing" },
+  ]);
   expect(outOf(DRAFT_BRANCH)).toEqual([
     { from: DRAFT_BRANCH, to: PUBLISH, branch: "draft" },
     { from: DRAFT_BRANCH, to: REFUSAL_OF("draft_not_created"), branch: "default" },
@@ -215,7 +222,10 @@ test("the flow is the one chain of steps this suite names, whose one branch (the
     } else {
       expect(steps[refusal].data.input, refusal).toEqual({ sentence: steps[id].message });
     }
-    expect(into(refusal).map((e) => e.from), refusal).toEqual([BRANCH_OF(id)]);
+    // A post without a title ends as a draft that was not created does.
+    expect(into(refusal).map((e) => e.from), refusal).toEqual(
+      id === "draft_not_created" ? [TITLE_BRANCH, BRANCH_OF(id)] : [BRANCH_OF(id)],
+    );
     expect(outOf(refusal), refusal).toEqual([{ from: refusal, to: id, branch: undefined }]);
     expect(steps[id].component_type, id).toBe("OutputMessageNode");
     expect(into(id).map((e) => e.from), id).toEqual([refusal]);
@@ -225,8 +235,8 @@ test("the flow is the one chain of steps this suite names, whose one branch (the
     Object.entries(steps)
       .filter(([, c]) => c.component_type === "BranchingNode")
       .map(([id]) => id),
-    "the two branching steps",
-  ).toEqual([ANSWER_BRANCH, DRAFT_BRANCH]);
+    "the three branching steps",
+  ).toEqual([ANSWER_BRANCH, TITLE_BRANCH, DRAFT_BRANCH]);
   const odd = Object.values(steps).filter((c) => ["FlowNode", "Flow", "ParallelFlowNode"].includes(c.component_type));
   expect(odd).toEqual([]);
   // The one pause is the review in front of the read (review-before-publish.test.mjs).
@@ -243,7 +253,8 @@ test("the publish step is reached only from the draft branch behind the flow's c
   expect(into(DRAFT_CHECK).map((e) => e.from)).toEqual([DRAFT_WRAP]);
   expect(into(DRAFT_WRAP).map((e) => e.from)).toEqual([CREATE]);
   expect(into(CREATE).map((e) => e.from)).toEqual([WRITE_HTML]);
-  expect(into(WRITE_HTML).map((e) => e.from)).toEqual([TITLE]);
+  expect(into(WRITE_HTML).map((e) => e.from)).toEqual([TITLE_BRANCH]);
+  expect(into(TITLE_BRANCH).map((e) => e.from)).toEqual([TITLE]);
   expect(into(TITLE).map((e) => e.from)).toEqual([TITLE_WRAP]);
   expect(into(TITLE_WRAP).map((e) => e.from)).toEqual([READ_TEXT]);
   expect(outOf(WRITE_HTML).map((e) => e.to)).toEqual([CREATE]);

@@ -129,6 +129,9 @@
       "$component_ref": "post_title"
     },
     {
+      "$component_ref": "title_branch"
+    },
+    {
       "$component_ref": "write_post_html"
     },
     {
@@ -414,12 +417,34 @@
     },
     {
       "component_type": "ControlFlowEdge",
-      "name": "post_title_to_write_post_html",
+      "name": "post_title_to_title_branch",
       "from_node": {
         "$component_ref": "post_title"
       },
       "to_node": {
+        "$component_ref": "title_branch"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "title_branch_default_to_write_post_html",
+      "from_node": {
+        "$component_ref": "title_branch"
+      },
+      "from_branch": "default",
+      "to_node": {
         "$component_ref": "write_post_html"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "title_branch_missing_to_refuse_draft_not_created",
+      "from_node": {
+        "$component_ref": "title_branch"
+      },
+      "from_branch": "missing",
+      "to_node": {
+        "$component_ref": "refuse_draft_not_created"
       }
     },
     {
@@ -784,6 +809,18 @@
         "$component_ref": "create_draft"
       },
       "destination_input": "postTitle"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "post_title_title_to_title_branch_title",
+      "source_node": {
+        "$component_ref": "post_title"
+      },
+      "source_output": "title",
+      "destination_node": {
+        "$component_ref": "title_branch"
+      },
+      "destination_input": "title"
     },
     {
       "component_type": "DataFlowEdge",
@@ -1780,7 +1817,7 @@
         "cinatra": {
           "riskClass": "read_only",
           "requiresApproval": false,
-          "description": "Answers the page's title as plain text: the post record's own title (already without the white space around it), or, only when the record has none, a leading `# ` heading of the approved words by the CommonMark rule for an ATX heading of level one: the first line that is not blank (a blank line holds only spaces and tabs; lines end at LF, CR LF or CR), indented by at most three spaces, is `#` followed by a space, a tab or the end of the line; a closing run of `#` is removed only after a space or a tab and before only spaces or tabs; spaces and tabs around the content are removed; a backslash before an ASCII punctuation character makes it plain except inside a code span; any other Unicode white space is content. A `## ` section heading is never a title. A title that is white space only (as JavaScript's trim reads it) is no title, and with no title the answer is empty, so the publishing step publishes nothing. The words are not changed."
+          "description": "Answers the page's title as plain text: the post record's own title (already without the white space around it), or, only when the record has none, a leading `# ` heading of the approved words by the CommonMark rule for an ATX heading of level one: the first line that is not blank (a blank line holds only spaces and tabs; lines end at LF, CR LF or CR), indented by at most three spaces, is `#` followed by a space, a tab or the end of the line; a closing run of `#` is removed only after a space or a tab and before only spaces or tabs; spaces and tabs around the content are removed; a backslash before an ASCII punctuation character makes it plain except inside a code span; any other Unicode white space is content. A `## ` section heading is never a title. A title that is white space only (as JavaScript's trim reads it) is no title, and with no title the answer is empty, and title_branch ends the run. The words are not changed."
         }
       },
       "inputs": [
@@ -1808,6 +1845,32 @@
       "retry": false,
       "component_plugin_name": "NodesPlugin",
       "component_plugin_version": "26.1.0"
+    },
+    "title_branch": {
+      "component_type": "BranchingNode",
+      "id": "title_branch",
+      "name": "Stop when the post has no title",
+      "metadata": {
+        "cinatra": {
+          "riskClass": "read_only",
+          "requiresApproval": false,
+          "description": "A post without a title goes no further: no HTML is written, no publish card opens and no draft is created. The run ends as it does when the draft could not be created."
+        }
+      },
+      "inputs": [
+        {
+          "title": "title",
+          "type": "string"
+        }
+      ],
+      "outputs": [],
+      "branches": [
+        "default",
+        "missing"
+      ],
+      "mapping": {
+        "": "missing"
+      }
     },
     "write_post_html": {
       "component_type": "ApiNode",
