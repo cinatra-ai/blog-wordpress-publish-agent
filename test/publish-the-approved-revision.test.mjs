@@ -60,8 +60,6 @@ const READ = "read_post_text";
 const TITLE_WRAP = "post_title_wrap";
 const TITLE = "post_title";
 const TITLE_BRANCH = "title_branch";
-const FALLBACK = "fallback_title";
-const RESOLVED = "resolved_title";
 const HTML_STEP = "write_post_html";
 const CREATE = "create_draft";
 const DRAFT_WRAP = "draft_check_wrap";
@@ -147,9 +145,8 @@ function fill(value, inputs) {
 /** The slot form the template steps use: a value as JSON, every backtick escaped. */
 const TEMPLATE_SLOT = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\|\s*tojson\s*\|\s*replace\('`',\s*'\\\\u0060'\)\s*\}\}/g;
 
-/** Render plain slots for passthroughs and escaped JSON slots for extracts. */
+/** Renders a template step's template: only the slot form above and `{# #}` comments; anything else throws. */
 function renderTemplate(step, inputs) {
-  if (/^(?:\{\{\s*\w+\s*\}\})+$/.test(step.template)) return fill(step.template, inputs);
   const out = step.template.replace(/\{#[\s\S]*?#\}/g, "").replace(TEMPLATE_SLOT, (_, name) => {
     if (!Object.hasOwn(inputs, name)) throw new Error(`${step.id}: the slot ${name} has no input`);
     return JSON.stringify(inputs[name] ?? null).replace(/`/g, "\\u0060");
@@ -221,7 +218,6 @@ async function runToThePublishCard({
   contentRead,
   postArtifactId = ARTIFACT,
   refuseCall = "refuses",
-  fallbackAnswer = "",
   draftAnswer = DRAFT_CREATED,
 }) {
   const reads = [];
@@ -280,7 +276,6 @@ async function runToThePublishCard({
     failure: null,
     stoppedAt: null,
     htmlInput,
-    ownTitle: outputs[TITLE]?.title,
     draftInputs,
     draftCard,
     ...rest,
@@ -337,14 +332,6 @@ async function runToThePublishCard({
       const rest = oas.control_flow_connections.filter((e) => refOf(e.from_node) === id).map((e) => refOf(e.to_node));
       expect(rest.map((to) => node(to).component_type), `${id} leads only to the end`).toEqual(["EndNode"]);
       return done({ refusal: step.message, stoppedAt: id });
-    }
-    if (id === FALLBACK) {
-      expect(step.url).toBe("{{CINATRA_BASE_URL}}/api/llm-bridge");
-      expect(inputs).toEqual({ instanceId: "site-1" });
-      expect(fill(step.data.user, inputs)).toContain("- instanceId: site-1");
-      expect(step.outputs).toEqual([{ title: "postTitle", type: "string" }]);
-      outputs[id] = { postTitle: fallbackAnswer };
-      continue;
     }
     if (id === HTML_STEP) {
       // The HTML step is a model step that calls no host tool; its answer is
@@ -425,7 +412,7 @@ test("after Regenerate and an approval of the successor, the read, the card's Po
     reviewDecision: approval([{ artifactId: ARTIFACT, representationRevisionId: SUCCESSOR }]),
   });
   expect(run.refusal).toBeNull();
-  expect(run.steps).toEqual([GATHER, REVIEW, RECORD, WRAP, CHECK, BRANCH, READ, TITLE_WRAP, TITLE, TITLE_BRANCH, RESOLVED, HTML_STEP, CREATE, DRAFT_WRAP, DRAFT_CHECK, DRAFT_BRANCH, PUBLISH]);
+  expect(run.steps).toEqual([GATHER, REVIEW, RECORD, WRAP, CHECK, BRANCH, READ, TITLE_WRAP, TITLE, TITLE_BRANCH, HTML_STEP, CREATE, DRAFT_WRAP, DRAFT_CHECK, DRAFT_BRANCH, PUBLISH]);
   expect(run.reads, "the record before the review, then behind it the record and, after the check, the words, each once").toEqual(
     APPROVED_READS(SUCCESSOR),
   );
@@ -501,72 +488,27 @@ test("a post with no title of its own takes a leading `# ` heading of the approv
   expect(run.draftInputs.postHtml, "the heading stays in the HTML of the words").toBe(HTML_OF(WORDS[SUCCESSOR]));
 });
 
-test.each([
-  ["Record title", "Record title"],
-  [null, "The original post"],
-])("a title from the record or heading bypasses the fallback and reaches both cards (%s)", async (recordTitle, expected) => {
+// The draft step's stand-in answers a created draft here, so only the flow's own branch can stop the run.
+test.each(["   ", null])("a post with no title of its own (%j) and only `## ` sections ends the run before the HTML, the card and the draft, and never takes a section heading (red: the run reaches the draft step)", async (recordTitle) => {
   const run = await runToThePublishCard({
     reviewDecision: approval([{ artifactId: ARTIFACT, representationRevisionId: ORIGINAL }]),
     recordTitle,
-    fallbackAnswer: "Must never be used",
+    words: DRAFTED,
+    draftAnswer: DRAFT_CREATED,
   });
-  expect(run.steps.slice(run.steps.indexOf(TITLE), run.steps.indexOf(CREATE))).toEqual([
-    TITLE, TITLE_BRANCH, RESOLVED, HTML_STEP,
-  ]);
-  expect(run.steps).not.toContain(FALLBACK);
-  expect(run.draftInputs.postTitle).toBe(expected);
-  expect(run.publishInputs.postTitle).toBe(expected);
-});
-
-const untitled = {
-  reviewDecision: approval([{ artifactId: ARTIFACT, representationRevisionId: ORIGINAL }]),
-  recordTitle: "   ",
-  words: DRAFTED,
-};
-
-test.each(["Latest title — C# & `code`", "Blog post"])("an untitled post passes the skill's answer %j unchanged to both publishing steps", async (fallbackAnswer) => {
-  const run = await runToThePublishCard({ ...untitled, fallbackAnswer });
-  expect(run.ownTitle).toBe("");
-  expect(run.steps.slice(run.steps.indexOf(TITLE), run.steps.indexOf(CREATE))).toEqual([
-    TITLE, TITLE_BRANCH, FALLBACK, RESOLVED, HTML_STEP,
-  ]);
-  expect(run.draftInputs.postTitle).toBe(fallbackAnswer);
-  expect(run.draftCard.Title).toBe(fallbackAnswer);
-  expect(run.publishInputs.postTitle).toBe(fallbackAnswer);
-  expect(run.card.Title).toBe(fallbackAnswer);
-  expect(run.draftInputs.postHtml).toBe(HTML_OF(DRAFTED[ORIGINAL]));
-});
-
-test("the model reached for an untitled post has only the two site reads and cannot write", async () => {
-  const run = await runToThePublishCard({ ...untitled, fallbackAnswer: "Site title" });
-  const lookup = run.steps.slice(run.steps.indexOf(TITLE), run.steps.indexOf(HTML_STEP))
-    .map(node).filter((step) => step.component_type === "ApiNode");
-  expect(lookup).toHaveLength(1);
-  const [step] = lookup;
-  expect(step.metadata.cinatra).toMatchObject({ riskClass: "read_only", publishes: false, requiresApproval: false });
-  expect(step.data.toolbox_ids).toEqual([]);
-  expect(step.metadata.cinatra.toolboxes).toBeUndefined();
-  expect([...step.metadata.cinatra.tools].sort()).toEqual(["wordpress_site_tool_call", "wordpress_site_tools_list"]);
-  expect(step.metadata.cinatra.tools).not.toContain("wordpress_site_tool_write");
-});
-
-test("an unreadable site leaves the title empty and the draft failure stops publication", async () => {
-  const run = await runToThePublishCard({
-    ...untitled,
-    fallbackAnswer: "",
-    draftAnswer: { draftStatus: "", draftPostId: "", draftAddress: "", summary: "No title." },
-  });
-  expect(run.steps).toContain(FALLBACK);
-  expect(run.draftInputs.postTitle).toBe("");
-  expect(run.draftCard.Title).toBe("");
+  expect(run.steps.slice(run.steps.indexOf(TITLE))).toEqual([TITLE, TITLE_BRANCH, "refuse_draft_not_created"]);
   expect(run.stoppedAt).toBe("refuse_draft_not_created");
+  expect(run.htmlInput).toBeNull();
+  expect(run.draftInputs).toBeNull();
+  expect(run.draftCard).toBeNull();
   expect(run.publishInputs).toBeNull();
 });
 
 /** Runs the flow for an approval of the SUCCESSOR with the record read behind
  *  the review answering `postRecord` and the content read answering `words`;
  *  answers the title and the words the run hands on (or the closing message
- *  that ended it) and the content reads it made. */
+ *  that ended it) and the content reads it made. A post without a title ends
+ *  the run before the HTML step, so its words go nowhere: the text is null. */
 async function readStep({ postRecord, words = DRAFTED[SUCCESSOR] }) {
   const run = await runToThePublishCard({
     reviewDecision: approval([{ artifactId: ARTIFACT, representationRevisionId: SUCCESSOR }]),
@@ -574,11 +516,13 @@ async function readStep({ postRecord, words = DRAFTED[SUCCESSOR] }) {
     record: (artifactId, step) => (step === GATHER ? { artifactId, title: "T" } : postRecord),
   });
   const reads = run.reads.filter((r) => r.read === "content").map((r) => r.representationRevisionId);
+  if (run.steps.includes(TITLE_BRANCH) && !run.steps.includes(HTML_STEP)) {
+    expect(run.stoppedAt).toBe("refuse_draft_not_created");
+    expect(run.draftInputs).toBeNull();
+    return { result: { title: "", text: run.htmlInput }, refusal: null, reads };
+  }
   if (run.refusal !== null) return { result: null, refusal: run.refusal, reads };
   expect(run.failure).toBeNull();
-  // These extraction cases stub an empty lookup answer, so the title must pass through unchanged.
-  expect(run.draftInputs.postTitle).toBe(run.ownTitle);
-  expect(run.publishInputs.postTitle).toBe(run.ownTitle);
   return { result: { title: run.publishInputs.postTitle, text: run.htmlInput }, refusal: null, reads };
 }
 
@@ -675,14 +619,14 @@ test.each([
 ])("with no record title, the words %j give the title %j", async (words, expected) => {
   const step = await readStep({ postRecord: recordOf(null), words });
   expect(step.result.title).toBe(expected);
-  expect(step.result.text).toBe(words);
+  expect(step.result.text).toBe(expected === "" ? null : words);
 });
 
 // CommonMark names its white space exactly: a blank line holds only spaces
 // (U+0020) and tabs (U+0009); the indent is up to three spaces; the separator
 // after `#` and before a closing run is a space or a tab. Any other Unicode
 // white space is CONTENT. As a first line it is not blank, so a heading behind
-// it is not the leading heading and the local title is empty.
+// it is not the leading heading and the title is empty (nothing is published).
 const UNICODE_WHITE_SPACE = [
   ["U+00A0", "\u00A0"],
   ["U+2003", "\u2003"],
@@ -697,7 +641,7 @@ test.each(UNICODE_WHITE_SPACE)(
     for (const words of [`${ws}\n# Later`, `${ws}${ws}\n\n# Later`, ` ${ws}\t\n# Later`]) {
       const step = await readStep({ postRecord: recordOf(null), words });
       expect(step.result.title, JSON.stringify(words)).toBe("");
-      expect(step.result.text).toBe(words);
+      expect(step.result.text).toBeNull();
     }
   },
 );
@@ -716,7 +660,7 @@ test.each(UNICODE_WHITE_SPACE)(
     for (const [words, expected] of cases) {
       const step = await readStep({ postRecord: recordOf(null), words });
       expect(step.result.title, JSON.stringify(words)).toBe(expected);
-      expect(step.result.text).toBe(words);
+      expect(step.result.text).toBe(expected === "" ? null : words);
     }
   },
 );
@@ -746,6 +690,8 @@ test("the record read is the host's artifacts_get of the artifact under review, 
   expect(out(READ)).toEqual([TITLE_WRAP]);
   expect(out(TITLE_WRAP)).toEqual([TITLE]);
   expect(out(TITLE)).toEqual([TITLE_BRANCH]);
+  expect(out(TITLE_BRANCH, "default")).toEqual([HTML_STEP]);
+  expect(out(TITLE_BRANCH, "missing")).toEqual(["refuse_draft_not_created"]);
   expect(node(WRAP).component_type).toBe("PluginTemplateNode");
   expect(node(CHECK).component_type).toBe("PluginExtractNode");
   expect(node(BRANCH).component_type).toBe("BranchingNode");
@@ -855,9 +801,9 @@ test.each(NO_APPROVED_REVISION)(
     // The store write and the site are reached only through the steps that name
     // them (the write-back's objects_update, the publishing step's site tools);
     // none of those steps is reached.
-    expect(SITE_TOOLS.length, "the site tools the manifest consumes").toBe(3);
+    expect(SITE_TOOLS.length, "the site tools the manifest consumes").toBe(2);
     expect(STEPS_THAT_WRITE_THE_STORE).toEqual([WRITE]);
-    expect(STEPS_THAT_REACH_THE_SITE).toEqual([FALLBACK, CREATE, PUBLISH]);
+    expect(STEPS_THAT_REACH_THE_SITE).toEqual([CREATE, PUBLISH]);
     for (const id of [...STEPS_THAT_WRITE_THE_STORE, ...STEPS_THAT_REACH_THE_SITE, HTML_STEP, READ]) {
       expect(run.steps, `${id} is never reached`).not.toContain(id);
     }
@@ -1094,12 +1040,12 @@ test("the publishing step and the write-back take the approved artifact and revi
   expect(into(PUBLISH, "postRepresentationRevisionId")).toEqual([`${READ}.representationRevisionId`]);
   expect(into(PUBLISH, "postText"), "no copy of the words goes into the publishing step").toEqual([]);
   expect(into(PUBLISH, "truncated"), "the publishing step sends no body, so it takes no read state").toEqual([]);
-  expect(into(PUBLISH, "postTitle")).toEqual([`${RESOLVED}.output`]);
+  expect(into(PUBLISH, "postTitle")).toEqual([`${TITLE}.title`]);
   expect(into(PUBLISH, "postHtml"), "the publishing step sends no body: the draft holds it").toEqual([]);
   expect(into(PUBLISH, "draftPostId"), "the publishing step makes public the draft the draft step created").toEqual([`${CREATE}.draftPostId`]);
   expect(into(CREATE, "postText"), "no copy of the words goes into the draft step").toEqual([]);
   expect(into(CREATE, "truncated")).toEqual([`${READ}.truncated`]);
-  expect(into(CREATE, "postTitle")).toEqual([`${RESOLVED}.output`]);
+  expect(into(CREATE, "postTitle")).toEqual([`${TITLE}.title`]);
   expect(into(CREATE, "postHtml"), "the body is the HTML step's answer").toEqual([`${HTML_STEP}.postHtml`]);
   expect(into(HTML_STEP, "postText"), "the HTML step writes the approved words").toEqual([`${READ}.text`]);
   expect(writeTargetSource()).toEqual([`${READ}.artifactId`]);
