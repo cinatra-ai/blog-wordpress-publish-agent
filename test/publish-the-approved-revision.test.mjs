@@ -6,7 +6,7 @@
 // revision. The host resumes the review step with its answer, JSON text that
 // names the approved target (cinatra-ai/cinatra,
 // src/lib/artifacts/artifact-review-rejection.ts, buildReviewApproveEnvelope).
-// The read of the words, the publish card's "Post HTML" row and the publishing
+// The read of the words, the draft step's HTML and the publishing
 // step must take that target, never the revision the run started with.
 //
 // THE READS. The step in front of the review (gather_review_target) reads the
@@ -38,8 +38,8 @@
 // where the application shows its card, or at the run_refuse step of a refused
 // review, which fails the run (or, when a case makes that call answer success,
 // at the closing message behind it). The model steps are not run: what each is given is what its card shows
-// and what it sends. The post is created as a draft behind the FIRST card (create_draft, the card's Title and
-// Post HTML rows); the trace answers that step with a stand-in draft and goes on to the SECOND card, in front of
+// and what it sends. The post is created as a draft behind the FIRST card (create_draft, which has no row
+// of this pack); the trace answers that step with a stand-in draft and goes on to the SECOND card, in front of
 // the publishing step that makes the draft public (cinatra-ai/cinatra#6394).
 
 import { execFileSync } from "node:child_process";
@@ -99,7 +99,7 @@ class RunRefused extends Error {
 
 /**
  * A stand-in for the HTML step's model answer: a value built from the words the
- * step is given, so a case can tell that the card's HTML row and the publishing
+ * step is given, so a case can tell that the draft step's HTML and the publishing
  * step's body are the answer of that step, for those words. The conversion
  * itself is the skill's (blog-post-html); this suite does not run a model.
  */
@@ -183,7 +183,7 @@ function extract(step, text) {
  *     it: each `artifacts_get` (with or without the echo of its input) and
  *     each content read. Nothing is passed through unrecorded;
  *   - `calls`: every host tool every step called, in order, with its step;
- *   - the inputs the publishing step is given (what the card shows and what
+ *   - the inputs the publishing step is given (what its card shows and what
  *     goes out), or the sentence a refused run ended with (`refusal`) and the
  *     step it ended at (`stoppedAt`): the run_refuse step, whose call fails the
  *     run (`failure` is then the host's refusal, a RunRefused), or, when
@@ -407,7 +407,7 @@ function writeTargetSource() {
     .map((e) => `${refOf(e.source_node)}.${e.source_output}`);
 }
 
-test("after Regenerate and an approval of the successor, the read, the card's Post HTML row and the publish are the successor's (red: any of them from the revision the run started with)", async () => {
+test("after Regenerate and an approval of the successor, the read, the draft's HTML and the publish are the successor's (red: any of them from the revision the run started with)", async () => {
   const run = await runToThePublishCard({
     reviewDecision: approval([{ artifactId: ARTIFACT, representationRevisionId: SUCCESSOR }]),
   });
@@ -416,11 +416,10 @@ test("after Regenerate and an approval of the successor, the read, the card's Po
   expect(run.reads, "the record before the review, then behind it the record and, after the check, the words, each once").toEqual(
     APPROVED_READS(SUCCESSOR),
   );
-  expect(Object.hasOwn(run.draftCard, "Post text"), "the card shows no copy of the words").toBe(false);
+  expect(run.draftCard, "the pack draws no row of its own on the first card").toEqual({});
   expect(Object.hasOwn(run.draftInputs, "postText"), "the draft step is given no copy of the words").toBe(false);
   expect(Object.hasOwn(run.publishInputs, "postText"), "the publishing step is given no copy of the words").toBe(false);
-  expect(run.draftCard["Post HTML"], "the card's HTML row is the HTML of the successor's words").toBe(HTML_OF(WORDS[SUCCESSOR]));
-  expect(run.draftInputs.postHtml, "the body that goes out is the value the card shows").toBe(run.draftCard["Post HTML"]);
+  expect(run.draftInputs.postHtml, "the body that goes out is the HTML of the successor's words").toBe(HTML_OF(WORDS[SUCCESSOR]));
   expect(run.publishInputs.postArtifactId).toBe(ARTIFACT);
   expect(run.publishInputs.postRepresentationRevisionId, "the address patch names the revision that went out").toBe(
     SUCCESSOR,
@@ -434,8 +433,7 @@ test("an approval of the revision the run started with publishes that revision, 
   });
   expect(run.refusal).toBeNull();
   expect(run.reads).toEqual(APPROVED_READS(ORIGINAL));
-  expect(run.draftCard["Post HTML"]).toBe(HTML_OF(WORDS[ORIGINAL]));
-  expect(run.draftInputs.postHtml).toBe(HTML_OF(WORDS[ORIGINAL]));
+    expect(run.draftInputs.postHtml).toBe(HTML_OF(WORDS[ORIGINAL]));
   expect(run.publishInputs.postRepresentationRevisionId).toBe(ORIGINAL);
 
   const into = (id) =>
@@ -455,8 +453,8 @@ test("an approval of the revision the run started with publishes that revision, 
 
 // THE PAGE'S TITLE. The pinned draft writer files the title as the artifact's
 // own title and starts the body at its first `## ` section, with no `# ` title
-// heading (cinatra-ai/blog-draft-writer-agent, cinatra/oas.json). The card's
-// Title row and the publishing step's title are the record's own title; only
+// heading (cinatra-ai/blog-draft-writer-agent, cinatra/oas.json). The title of
+// both publishing steps is the record's own title; only
 // when the record has none is a leading `# ` heading used, and a `## ` section
 // heading is never the title. The words go out unchanged.
 const DRAFTED = {
@@ -471,9 +469,7 @@ test("a drafted post whose body starts at a `## ` section is published under the
     words: DRAFTED,
   });
   expect(run.refusal).toBeNull();
-  expect(run.draftCard.Title).toBe("Ten ways to ship faster");
   expect(run.draftInputs.postTitle).toBe("Ten ways to ship faster");
-  expect(run.card.Title).toBe("Ten ways to ship faster");
   expect(run.publishInputs.postTitle).toBe("Ten ways to ship faster");
   expect(run.draftInputs.postHtml).toBe(HTML_OF(DRAFTED[SUCCESSOR]));
 });
@@ -483,7 +479,7 @@ test("a post with no title of its own takes a leading `# ` heading of the approv
     reviewDecision: approval([{ artifactId: ARTIFACT, representationRevisionId: SUCCESSOR }]),
     recordTitle: null,
   });
-  expect(run.card.Title).toBe("The regenerated post");
+  expect(run.draftInputs.postTitle).toBe("The regenerated post");
   expect(run.publishInputs.postTitle).toBe("The regenerated post");
   expect(run.draftInputs.postHtml, "the heading stays in the HTML of the words").toBe(HTML_OF(WORDS[SUCCESSOR]));
 });
@@ -1017,7 +1013,7 @@ test("a record read that fails BEFORE the review stops the run at the pre-review
   expect(run.stoppedAt).toBe(GATHER);
 });
 
-test("a title changed while the review is open is the title that goes out: title A when the review opened, title B behind it, and B reaches the card and the publishing step (red: the title taken from the read in front of the review)", async () => {
+test("a title changed while the review is open is the title that goes out: title A when the review opened, title B behind it, and B reaches both publishing steps (red: the title taken from the read in front of the review)", async () => {
   const run = await runToThePublishCard({
     reviewDecision: APPROVED_SUCCESSOR,
     record: (artifactId, _step, afterReview) => ({
@@ -1026,7 +1022,7 @@ test("a title changed while the review is open is the title that goes out: title
     }),
   });
   expect(run.refusal).toBeNull();
-  expect(run.card.Title).toBe("Title B, behind the review");
+  expect(run.draftInputs.postTitle).toBe("Title B, behind the review");
   expect(run.publishInputs.postTitle).toBe("Title B, behind the review");
   expect(JSON.stringify(run.publishInputs), "nothing of the title from before the review goes out").not.toMatch(/Title A/);
 });
@@ -1050,8 +1046,8 @@ test("the publishing step and the write-back take the approved artifact and revi
   expect(into(HTML_STEP, "postText"), "the HTML step writes the approved words").toEqual([`${READ}.text`]);
   expect(writeTargetSource()).toEqual([`${READ}.artifactId`]);
   const cardInputs = (id) => (node(id).metadata.cinatra.publishRows ?? []).map((r) => r.input);
-  expect(cardInputs(CREATE)).toEqual(["postTitle", "postHtml"]);
-  expect(cardInputs(PUBLISH)).toEqual(["postTitle", "draftPostId", "draftAddress", "declineNote"]);
+  expect(cardInputs(CREATE)).toEqual([]);
+  expect(cardInputs(PUBLISH)).toEqual(["draftPostId", "draftAddress", "declineNote"]);
 });
 
 test("the read is the host's own content read of the approved revision, bound to the post type, behind the check (red: package code, a revision from the start inputs, or a read in front of the check)", () => {
@@ -1095,14 +1091,13 @@ test("a failed content read ends the run as a failure with the read's own error,
 // of its own. Every other answer fails the run before the second card, with a
 // sentence that is true for that answer.
 
-test("a created draft goes on to the second card, which shows the title and the draft the publishing step makes public (red: the second card shows another draft, or the run publishes without it)", async () => {
+test("a created draft goes on to the second card, which shows the draft the publishing step makes public (red: the second card shows another draft, or the run publishes without it)", async () => {
   const run = await runToThePublishCard({
     reviewDecision: approval([{ artifactId: ARTIFACT, representationRevisionId: SUCCESSOR }]),
   });
   expect(run.refusal).toBeNull();
   expect(run.steps.slice(-5)).toEqual([CREATE, DRAFT_WRAP, DRAFT_CHECK, DRAFT_BRANCH, PUBLISH]);
   expect(run.card).toEqual({
-    Title: "The post's own title",
     "Draft id on the site": DRAFT_CREATED.draftPostId,
     "Draft address": DRAFT_CREATED.draftAddress,
     "If you do not publish": DECLINE_NOTE("501"),

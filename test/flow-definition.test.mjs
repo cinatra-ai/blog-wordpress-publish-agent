@@ -239,21 +239,8 @@ test("these steps publish, each with these rows on its card, and these say that 
   const saying = (value) => Object.entries(refs).filter(([, step]) => step.metadata?.cinatra?.publishes === value);
   const rows = Object.fromEntries(saying(true).map(([id, step]) => [id, step.metadata.cinatra.publishRows]));
   assert.deepEqual(rows, {
-    "create_draft": [
-      {
-        "label": "Title",
-        "input": "postTitle"
-      },
-      {
-        "label": "Post HTML",
-        "input": "postHtml"
-      }
-    ],
+    "create_draft": undefined,
     "publish": [
-      {
-        "label": "Title",
-        "input": "postTitle"
-      },
       {
         "label": "Draft id on the site",
         "input": "draftPostId"
@@ -311,7 +298,7 @@ test("the run ends on these values", () => {
 // recorded here. Any change of their words needs this copy changed in the same pull
 // request. This proves no single rule and searches for nothing.
 const TEXTS = {
-  description: `Publishes the blog post ARTIFACT revision a person continued with to a connected WordPress site, and writes the site's address back onto that artifact. The flow takes an artifact reference (postArtifactId + postRepresentationRevisionId), never raw text and never a blog record: the review's projection step reads the artifact's record (artifacts_get) and a step reads the approved revision's words (artifact_content_read), both through the host's dependency-scoped artifact reads admitted by this package's declared @cinatra-ai/blog-post-artifact edge; the page's title is the post's own title, read from the artifact's record right behind the review, so a title changed while the review was open is the title that goes out (or, only when the post has none, a leading \`# \` heading of the pinned words; never a \`## \` section heading), which the publish card shows in its own row beside the words; before the words are read the run parks on a review of exactly that revision (an InputMessageNode marked metadata.cinatra.artifactReview.targetsInput), so the application's artifact review is decided earlier in the same run; the review's answer names the revision the person approved (that revision, or the successor a Regenerate made), and the read, the publish card and the publish take that revision from the answer, never the revision the run started with; the flow's own check behind the review (a template step, a jq extract step and a branch; the package ships no code) reads the answer first, and an answer that is not an approval of exactly one revision of the post under review fails the run there with one sentence that says why (the host's run_refuse); after a refused review exactly one read-only read of the post's record still happens (the record read right behind the review), and nothing else is read: no content read follows, no publish card opens, the write-back never runs and nothing reaches the site; after that read a model step writes the approved words as the page's HTML by the rules of the blog-post-html skill (this package's one declared dependency of kind skill), and the publish card shows that HTML in its own row beside the title and the words; two steps reach the site, each declared publishes: true, so the application holds the run in front of each until a person decides on its own publish card, and nothing reaches the site before the first decision: after Publish on the first card (title and HTML) the create_draft step creates the post AS A DRAFT, with exactly that HTML as its body, the state the application's former WordPress publishing created a post in; making it public is the person's separate, explicit decision on the second card (title, the draft's id and address): only after Publish there does the publish step set the draft's status to publish, and a decline leaves the post a draft; both steps use only the WordPress connector's own site catalogue (wordpress_site_tools_list + wordpress_site_tool_write); the flow's own check of the site's answer (a template, a jq extract and a branch) goes on to the second card only when the site reported the status draft and an id; a post the site did not confirm as a draft fails the run with a sentence that names its status and id and says it may already be visible, and no post at all fails it with the sentence that the post could not be created as a draft; neither opens a second card; the second card also says that Do not publish leaves the post a draft on the site and that a new run creates a second draft; a deterministic step behind the publish step merges the public address onto the artifact's data through objects_update. The publish returns a receipt, never a new artifact.`,
+  description: `Publishes the blog post ARTIFACT revision a person continued with to a connected WordPress site, and writes the site's address back onto that artifact. The flow takes an artifact reference (postArtifactId + postRepresentationRevisionId), never raw text and never a blog record: the review's projection step reads the artifact's record (artifacts_get) and a step reads the approved revision's words (artifact_content_read), both through the host's dependency-scoped artifact reads admitted by this package's declared @cinatra-ai/blog-post-artifact edge; the page's title is the post's own title, read from the artifact's record right behind the review, so a title changed while the review was open is the title that goes out (or, only when the post has none, a leading \`# \` heading of the pinned words; never a \`## \` section heading); before the words are read the run parks on a review of exactly that revision (an InputMessageNode marked metadata.cinatra.artifactReview.targetsInput), so the application's artifact review is decided earlier in the same run; the review's answer names the revision the person approved (that revision, or the successor a Regenerate made), and the read, the publish card and the publish take that revision from the answer, never the revision the run started with; the flow's own check behind the review (a template step, a jq extract step and a branch; the package ships no code) reads the answer first, and an answer that is not an approval of exactly one revision of the post under review fails the run there with one sentence that says why (the host's run_refuse); after a refused review exactly one read-only read of the post's record still happens (the record read right behind the review), and nothing else is read: no content read follows, no publish card opens, the write-back never runs and nothing reaches the site; after that read a model step writes the approved words as the page's HTML by the rules of the blog-post-html skill (this package's one declared dependency of kind skill), and the publish card shows the approved post, placed there by the host, not that HTML; two steps reach the site, each declared publishes: true, so the application holds the run in front of each until a person decides on its own publish card, and nothing reaches the site before the first decision: after Publish on the first card (the approved post) the create_draft step creates the post AS A DRAFT, with exactly that HTML as its body, the state the application's former WordPress publishing created a post in; making it public is the person's separate, explicit decision on the second card (the approved post, the draft's id and address): only after Publish there does the publish step set the draft's status to publish, and a decline leaves the post a draft; both steps use only the WordPress connector's own site catalogue (wordpress_site_tools_list + wordpress_site_tool_write); the flow's own check of the site's answer (a template, a jq extract and a branch) goes on to the second card only when the site reported the status draft and an id; a post the site did not confirm as a draft fails the run with a sentence that names its status and id and says it may already be visible, and no post at all fails it with the sentence that the post could not be created as a draft; neither opens a second card; the second card also says that Do not publish leaves the post a draft on the site and that a new run creates a second draft; a deterministic step behind the publish step merges the public address onto the artifact's data through objects_update. The publish returns a receipt, never a new artifact.`,
   write_post_html: `You turn the approved markdown of one blog post into the HTML of a WordPress page. Return a single JSON object {postHtml} — nothing else.
 
 # Write the post's HTML
@@ -326,20 +313,20 @@ Your skill, blog-post-html, holds the rules for this conversion. Read its SKILL.
 
 - \`postHtml: string\` — the HTML of \`postText\`, written by the skill's rules: the same words, in the same order, as plain HTML elements, with no title, no wrapper, no script, no style and no comment. An empty \`postText\` gives an empty \`postHtml\`.
 
-You never change, add, remove or reorder a word of \`postText\`. You do not publish anything: the application shows your HTML on its publish card, and the step behind the card sends exactly that HTML to the site, as a draft, after the person chose Publish.
+You never change, add, remove or reorder a word of \`postText\`. You do not publish anything: the application shows the approved post on its publish card, and the step behind the card sends exactly your HTML to the site, as a draft, after the person chose Publish.
 `,
   create_draft: `You are a blog-WordPress draft orchestrator. Follow the instructions below step-by-step. Return a single JSON object with {draftStatus, draftPostId, draftAddress, summary} — nothing else.
 
 # Blog WordPress Publish Agent: create the draft
 
-You create ONE blog post on a connected WordPress site AS A DRAFT, from the title and the HTML the publish card showed. A draft is not public. Making it public is a separate decision of the person, on the application's second publish card, which opens only after you return; the step behind that card makes the draft public. You never make the post public yourself.
+You create ONE blog post on a connected WordPress site AS A DRAFT, from the title and the HTML you are given. A draft is not public. Making it public is a separate decision of the person, on the application's second publish card, which opens only after you return; the step behind that card makes the draft public. You never make the post public yourself.
 
 The application asks the person before this step runs: it holds the run in front of you on its own publish card, and you run only after the person chose Publish there. That decision is the decision to create the draft. Ask nothing of your own and never wait for a person.
 
 ## What you are given
 
-- \`postTitle: string\` — THE POST'S TITLE, already chosen for you by the deterministic step in front of you: the post's own title, or a leading \`# \` heading of the pinned words when the post has none. The publish card shows it in its own row. Use it exactly as given. It may be empty.
-- \`postHtml: string\` — THE BODY: the HTML of the words of the revision the review approved, already written for you by the model step in front of you (the step that follows the blog-post-html skill). The publish card shows it in its own row, so it is exactly what the person approved. This is the ONLY body you send, and you send it unchanged.
+- \`postTitle: string\` — THE POST'S TITLE, already chosen for you by the deterministic step in front of you: the post's own title, or a leading \`# \` heading of the pinned words when the post has none. Use it exactly as given. It may be empty.
+- \`postHtml: string\` — THE BODY: the HTML of the words of the revision the review approved, already written for you by the model step in front of you (the step that follows the blog-post-html skill). It was written from the post the person approved. This is the ONLY body you send, and you send it unchanged.
 - \`truncated: boolean\` — whether the read of the approved words came back cut short. See Step 0.
 - \`instanceId: string\` — the connected WordPress site.
 
@@ -347,7 +334,7 @@ You do NOT re-word, re-generate, summarise or extend \`postHtml\`, and you conve
 
 ## The post's title
 
-The post's title is \`postTitle\`, exactly as given — the title the publish card shows in its own row before this step runs. The title comes from nowhere else: never take one from a section heading inside \`postHtml\`, never re-word it, and never make one up. An empty \`postTitle\` means there is no title the person saw, so you create nothing (see Step 0b). The body is \`postHtml\` as it is: you do not add the title to it or remove a line from it.
+The post's title is \`postTitle\`, exactly as given. The title comes from nowhere else: never take one from a section heading inside \`postHtml\`, never re-word it, and never make one up. An empty \`postTitle\` means there is no title the person saw, so you create nothing (see Step 0b). The body is \`postHtml\` as it is: you do not add the title to it or remove a line from it.
 
 ## Tool discipline
 
@@ -364,13 +351,13 @@ Call NOTHING else. You call \`wordpress_site_tool_write\` at most once. In parti
 
 When \`truncated\` is true the read came back cut short, so the HTML you hold is NOT the HTML of the whole approved revision. Create nothing and return the failure envelope of Step 3 with a \`summary\` naming the truncation.
 
-### Step 0b — the title must be on the card
+### Step 0b — the post must have a title
 
-When \`postTitle\` is empty, the post has no title the person saw on the publish card. Create nothing and return the failure envelope of Step 3 with a \`summary\` saying the post has no title.
+When \`postTitle\` is empty, the post has no title. Create nothing and return the failure envelope of Step 3 with a \`summary\` saying the post has no title.
 
-### Step 0c — the HTML must be on the card
+### Step 0c — there must be HTML to send
 
-When \`postHtml\` is empty, there is no body the person saw on the publish card. Create nothing and return the failure envelope of Step 3 with a \`summary\` saying the post has no HTML. Never write HTML of your own.
+When \`postHtml\` is empty, there is no body to send. Create nothing and return the failure envelope of Step 3 with a \`summary\` saying the post has no HTML. Never write HTML of your own.
 
 ### Step 1 — find the site's ability that creates a post as a draft
 
@@ -437,19 +424,19 @@ Only a reported status of exactly \`draft\` with a reported id lets the run go o
 
 You make ONE draft public on a connected WordPress site and hand the site's address back so the deterministic step behind you can write it onto the post artifact.
 
-The post is already on the site AS A DRAFT: the step in front of you created it, after the person chose Publish on the first publish card, from exactly the title and HTML that card showed. A draft is not public. Making it public is the person's own, separate decision: the application holds the run in front of you on its second publish card, and you run only after the person chose Publish there. Without that decision you never run and the post stays a draft. So the person has already approved making this draft public, and every envelope you return carries \`approved: true\`: a failure shows in \`publishedUrl\`, \`addressWritten\` and the \`summary\`, never in \`approved\`. Ask nothing of your own and never wait for a person.
+The post is already on the site AS A DRAFT: the step in front of you created it, after the person chose Publish on the first publish card, from the title and HTML of the post that card showed. A draft is not public. Making it public is the person's own, separate decision: the application holds the run in front of you on its second publish card, and you run only after the person chose Publish there. Without that decision you never run and the post stays a draft. So the person has already approved making this draft public, and every envelope you return carries \`approved: true\`: a failure shows in \`publishedUrl\`, \`addressWritten\` and the \`summary\`, never in \`approved\`. Ask nothing of your own and never wait for a person.
 
 ## What you are given
 
 - \`postArtifactId: string\` — the blog post artifact (\`@cinatra-ai/blog-post-artifact:post\`).
 - \`postRepresentationRevisionId: string\` — THE REVISION THE REVIEW APPROVED, the revision the draft was created from. It is pinned; nothing later is published.
-- \`postTitle: string\` — the post's title, as the first card showed it and as the draft carries it. The second card shows it in its own row. It may be empty.
+- \`postTitle: string\` — the post's title, as the draft carries it. It may be empty.
 - \`draftPostId: string\` — THE DRAFT YOU MAKE PUBLIC: the site's own id for the draft the step in front of you created. The second card shows it in its own row.
 - \`draftAddress: string\` — the address the site returned for that draft. The second card shows it in its own row. It may be empty.
 - \`instanceId: string\` — the connected WordPress site.
 - \`declineNote: string\` — the line the second card shows about what Do not publish leaves on the site. It is for the person; you do nothing with it.
 
-You do NOT send the title or the body again, and you change nothing in the draft but its status: the draft already holds exactly the title and the HTML the person approved on the first card.
+You do NOT send the title or the body again, and you change nothing in the draft but its status: the draft already holds the title and the HTML of the post the person approved on the first card.
 
 ## Tool discipline
 

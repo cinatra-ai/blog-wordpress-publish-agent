@@ -329,10 +329,11 @@ test("a cut-short read is never published as the pinned revision", () => {
 // carry no title heading: a title taken from their first heading would be a
 // section heading, and a rule that wants a heading would publish nothing. So
 // the read step answers the title as plain text (the record's own title, else
-// a leading `# ` heading, never a `## ` one), the card shows it in its own row,
-// and the publishing step takes it from there and from nowhere else.
-test("the page's title is the title the title step answers, shown in its own row of both publish cards", () => {
-  expect((bridgeNode().metadata.cinatra.publishRows ?? []).map((r) => r.input), "the second card shows the title").toContain("postTitle");
+// a leading `# ` heading, never a `## ` one), and both publishing steps take it
+// from there and from nowhere else. No row repeats it: the application puts the
+// approved post on the card (cinatra-ai/cinatra#7511).
+test("the page's title is the title the title step answers, and neither publish card repeats it in a row", () => {
+  expect((bridgeNode().metadata.cinatra.publishRows ?? []).map((r) => r.input), "the second card has no title row").not.toContain("postTitle");
   expect(
     dataEdge("post_title", "title", "publish", "postTitle"),
     "the second card's title is the title step's answer",
@@ -341,37 +342,33 @@ test("the page's title is the title the title step answers, shown in its own row
   const recipe = publish.data.system;
   const cardInputs = (publish.metadata.cinatra.publishRows ?? []).map((r) => r.input);
 
-  // One source for the title, and it is a row of the card.
+  // One source for the title.
   expect(recipe).toMatch(/The post's title is `postTitle`, exactly as given/);
   expect(recipe).toMatch(/never take one from a section heading inside `postHtml`/);
   expect(recipe).not.toMatch(/first heading/);
-  expect(cardInputs, "the card shows the title").toContain("postTitle");
+  expect(cardInputs, "the first card has no title row").not.toContain("postTitle");
   expect(cardInputs, "the card shows no copy of the words").not.toContain("postText");
   expect(
     dataEdge("post_title", "title", "create_draft", "postTitle"),
-    "the shown title is the title step's answer, the same value the step sends",
+    "the title the step sends is the title step's answer",
   ).toBeTruthy();
   expect(
     dataEdge("read_post_text", "text", "create_draft", "postText"),
     "the draft step takes no copy of the words",
   ).toBeFalsy();
-  expect(cardInputs, "the card shows the HTML").toContain("postHtml");
+  expect(cardInputs, "the first card has no row of this pack").toEqual([]);
   expect(
     dataEdge("write_post_html", "postHtml", "create_draft", "postHtml"),
-    "the shown HTML is the HTML step's answer, the same value the step sends",
+    "the HTML the step sends is the HTML step's answer",
   ).toBeTruthy();
 
   // An empty title creates nothing.
   expect(recipe).toMatch(/When `postTitle` is empty[^]*?Create nothing/);
 
-  // The step is given no record of the artifact: only the title the card shows.
+  // The step is given no record of the artifact: only the title.
   expect(recipe).not.toMatch(/postArtifact\b(?!Id)/);
   expect(publish.data.user).not.toMatch(/postArtifact\b(?!Id)/);
   expect(titles(publish.inputs).sort()).toEqual(["instanceId", "postHtml", "postTitle", "truncated"].sort());
-  const contentInputs = titles(publish.inputs).filter((t) => !["instanceId", "truncated"].includes(t));
-  expect(contentInputs, "every input the page is made of is a row of the card").toEqual(
-    contentInputs.filter((t) => cardInputs.includes(t)),
-  );
 });
 
 test("the record read after the review reaches only the check of the review's answer, never the publishing step (red: a record feeding the publish)", () => {

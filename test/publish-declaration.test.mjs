@@ -131,8 +131,8 @@ test("no id in the flow takes the host's gate prefix", () => {
   expect(ids.filter((id) => id.startsWith(GATE_PREFIX))).toEqual([]);
 });
 
-test.each(["create_draft", "publish"])("the publishing step %s declares the rows its card shows, in the form the compiler accepts", (id) => {
-  const publish = node(id);
+test("the publishing step publish declares the rows its card shows, in the form the compiler accepts", () => {
+  const publish = node("publish");
   const rows = cinatraOf(publish).publishRows;
   expect(Array.isArray(rows), "publishRows is a list").toBe(true);
   expect(rows.length >= 1 && rows.length <= 4, "one to four rows").toBe(true);
@@ -153,16 +153,14 @@ test.each(["create_draft", "publish"])("the publishing step %s declares the rows
     expect(shown, "no input is shown twice").not.toContain(row.input);
     shown.push(row.input);
   }
-  expect(carriersOf("publishRows").sort(), "only the publishing steps carry rows").toEqual(["create_draft", "publish"]);
+  expect(carriersOf("publishRows"), "only the second publishing step carries rows").toEqual(["publish"]);
 });
 
-test("the first card shows the title and the HTML that goes out as a draft; the second shows the title and the draft it makes public, never an identifier of the application", () => {
-  expect(cinatraOf(node("create_draft")).publishRows).toEqual([
-    { label: "Title", input: "postTitle" },
-    { label: "Post HTML", input: "postHtml" },
-  ]);
+// The application puts the approved post on the card itself, so no row of the
+// pack repeats its title or its body (cinatra-ai/cinatra#7511).
+test("the first card has no row of the pack; the second shows the draft it makes public, and neither repeats the title or the body of the post", () => {
+  expect(cinatraOf(node("create_draft")).publishRows).toBeUndefined();
   expect(cinatraOf(node("publish")).publishRows).toEqual([
-    { label: "Title", input: "postTitle" },
     { label: "Draft id on the site", input: "draftPostId" },
     { label: "Draft address", input: "draftAddress" },
     { label: "If you do not publish", input: "declineNote" },
@@ -172,8 +170,8 @@ test("the first card shows the title and the HTML that goes out as a draft; the 
 // The application copies every input of a publishing step into its approval
 // record and ends the run when that record is over 64 KiB
 // (cinatra-ai/cinatra, packages/agents/src/publish-decision-actions.ts,
-// PUBLISH_SURFACED_VALUES_MAX_BYTES). The step takes what it sends and shows:
-// the title and the HTML, and no copy of the full text.
+// PUBLISH_SURFACED_VALUES_MAX_BYTES). The step takes what it sends and what its
+// rows show, and no copy of the full text.
 test("no publishing step has an input that carries the full text of the post (red: postText, or a data edge from the read of the words, into either step)", () => {
   expect(titles(node("create_draft").inputs).sort()).toEqual(["instanceId", "postHtml", "postTitle", "truncated"].sort());
   expect(titles(node("publish").inputs).sort()).toEqual(
