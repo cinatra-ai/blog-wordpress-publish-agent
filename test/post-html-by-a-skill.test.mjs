@@ -1,15 +1,16 @@
-// THE APPROVED WORDS ARE TURNED INTO HTML BY A SKILL, AND THE CARD SHOWS THAT
-// HTML (cinatra-ai/cinatra#4893, part A).
+// THE APPROVED WORDS ARE TURNED INTO HTML BY A SKILL, AND THE DRAFT STEP SENDS
+// THAT HTML (cinatra-ai/cinatra#4893, part A).
 //
 // WordPress stores a post's text as it is given, so markdown sent as is shows
 // headings and links as raw symbols. The conversion is agent work, not code:
 // one model step, write_post_html, guided by the skill this package declares
 // (@cinatra-ai/blog-post-html-skill), stands between the read of the approved
-// words and the first publish card. The card shows its answer in its own row,
-// and the draft step behind that card (create_draft) sends exactly that answer;
+// words and the first publish card. That card shows the approved post, placed
+// there by the application, and no row of this pack (cinatra-ai/cinatra#7511);
+// the draft step behind it (create_draft) sends exactly the step's answer;
 // the post is created as a draft, and the publishing step behind the second
 // card only makes that draft public (cinatra-ai/cinatra#6394), so it sends no
-// body. So the person approves the bytes that go out.
+// body. So the person approves the post, and the HTML written from it goes out.
 //
 // How the application delivers the skill, read on cinatra-ai/cinatra main:
 //   - the model bridge resolves the package's ONE role-less runtime dependency
@@ -129,11 +130,8 @@ test("the HTML step takes the approved words and answers postHtml, and its promp
   expect(s.data.system).toMatch(/never change, add, remove or reorder a word of `postText`/);
 });
 
-test("the first card shows the HTML in its own row, bound to postHtml, beside the title (red: no HTML row, or a row bound to another input)", () => {
-  expect(node(CREATE).metadata.cinatra.publishRows).toEqual([
-    { label: "Title", input: "postTitle" },
-    { label: "Post HTML", input: "postHtml" },
-  ]);
+test("the draft step draws no row of its own and is given the HTML step's answer (red: a title or HTML row on the first card, or another source of the HTML)", () => {
+  expect(node(CREATE).metadata.cinatra.publishRows).toBeUndefined();
   expect(into(CREATE, "postHtml")).toEqual([`${HTML_STEP}.postHtml`]);
   expect(into(PUBLISH, "postHtml"), "the publishing step sends no body").toEqual([]);
 });
