@@ -162,6 +162,12 @@
       "$component_ref": "publish"
     },
     {
+      "$component_ref": "published_site_wrap"
+    },
+    {
+      "$component_ref": "published_site"
+    },
+    {
       "$component_ref": "write_address"
     },
     {
@@ -562,9 +568,29 @@
     },
     {
       "component_type": "ControlFlowEdge",
-      "name": "publish_to_write_address",
+      "name": "publish_to_published_site_wrap",
       "from_node": {
         "$component_ref": "publish"
+      },
+      "to_node": {
+        "$component_ref": "published_site_wrap"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "published_site_wrap_to_published_site",
+      "from_node": {
+        "$component_ref": "published_site_wrap"
+      },
+      "to_node": {
+        "$component_ref": "published_site"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "name": "published_site_to_write_address",
+      "from_node": {
+        "$component_ref": "published_site"
       },
       "to_node": {
         "$component_ref": "write_address"
@@ -1133,6 +1159,54 @@
         "$component_ref": "write_address"
       },
       "destination_input": "addressPatch"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "publish_addressPatch_to_published_site_wrap_addressPatch",
+      "source_node": {
+        "$component_ref": "publish"
+      },
+      "source_output": "addressPatch",
+      "destination_node": {
+        "$component_ref": "published_site_wrap"
+      },
+      "destination_input": "addressPatch"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "published_site_wrap_output_to_published_site_text",
+      "source_node": {
+        "$component_ref": "published_site_wrap"
+      },
+      "source_output": "output",
+      "destination_node": {
+        "$component_ref": "published_site"
+      },
+      "destination_input": "text"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "published_site_siteUrl_to_write_address_siteUrl",
+      "source_node": {
+        "$component_ref": "published_site"
+      },
+      "source_output": "siteUrl",
+      "destination_node": {
+        "$component_ref": "write_address"
+      },
+      "destination_input": "siteUrl"
+    },
+    {
+      "component_type": "DataFlowEdge",
+      "name": "published_site_siteName_to_write_address_siteName",
+      "source_node": {
+        "$component_ref": "published_site"
+      },
+      "source_output": "siteName",
+      "destination_node": {
+        "$component_ref": "write_address"
+      },
+      "destination_input": "siteName"
     },
     {
       "component_type": "DataFlowEdge",
@@ -2329,6 +2403,81 @@
         }
       }
     },
+    "published_site_wrap": {
+      "component_type": "PluginTemplateNode",
+      "id": "published_site_wrap",
+      "name": "Hand the published address to its reading",
+      "metadata": {
+        "cinatra": {
+          "riskClass": "read_only",
+          "requiresApproval": false,
+          "description": "Hands the write-back patch of publish (addressPatch) to published_site as ONE JSON object, every backtick written as \\u0060, so the text holds no code fence and the extractor reads it whole. It reads nothing and calls nothing."
+        }
+      },
+      "inputs": [
+        {
+          "title": "addressPatch",
+          "type": "object"
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "template": "{\"patch\": {{ addressPatch | tojson | replace('`', '\\\\u0060') }}}",
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
+    "published_site": {
+      "component_type": "PluginExtractNode",
+      "id": "published_site",
+      "name": "Read the site from the published address",
+      "metadata": {
+        "cinatra": {
+          "riskClass": "read_only",
+          "requiresApproval": false,
+          "description": "Reads the site a post went to from the address the site returned for it (wordpressPublishedUrl) and from nothing else: siteUrl is its scheme, host and port, siteName its host. A path is left out, so sites under different paths of one host read the same. A host is accepted when it is one or more labels of ASCII letters, digits, hyphens and underscores, joined by single dots (an international host in its punycode form included), and a port when it is missing, empty or 1 to 65535 without a leading zero. Both are the empty string for any other host or port, when the address does not begin with http:// or https:// in small letters, or when it holds an at-sign anywhere (plain, wide or small, also percent-encoded), an encoded percent sign or a percent sign that starts no escape, because an at-sign can belong to a login and the last two can hide one. A program error leaves both at the empty string, so the write-back of the address goes on without a site."
+        }
+      },
+      "inputs": [
+        {
+          "title": "text",
+          "type": "string"
+        }
+      ],
+      "outputs": [
+        {
+          "title": "siteUrl",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "siteName",
+          "type": "string",
+          "default": ""
+        }
+      ],
+      "branches": [
+        "next"
+      ],
+      "input_mapping": {},
+      "output_mapping": {},
+      "output_values": {
+        "siteUrl": "def site: [.patch | if type == \"object\" then .wordpressPublishedUrl else null end | select(type == \"string\") | select(test(\"[@\uff20\ufe6b]|%(?![0-9A-F]{2})|%25|%40|%EF%BC%A0|%EF%B9%AB\"; \"i\") | not) | capture(\"\\\\A(?<scheme>https?)://(?<host>[A-Za-z0-9_-]+(?:\\\\.[A-Za-z0-9_-]+)*)(?::(?<port>[0-9]*))?(?:[/?#]|\\\\z)\") | select((.port // \"\") == \"\" or ((.port | test(\"\\\\A[1-9][0-9]{0,4}\\\\z\")) and (.port | tonumber) <= 65535)) | .host |= ascii_downcase] | .[0]; site | if . == null then \"\" else .scheme + \"://\" + .host + (if (.port // \"\") == \"\" then \"\" else \":\" + .port end) end",
+        "siteName": "def site: [.patch | if type == \"object\" then .wordpressPublishedUrl else null end | select(type == \"string\") | select(test(\"[@\uff20\ufe6b]|%(?![0-9A-F]{2})|%25|%40|%EF%BC%A0|%EF%B9%AB\"; \"i\") | not) | capture(\"\\\\A(?<scheme>https?)://(?<host>[A-Za-z0-9_-]+(?:\\\\.[A-Za-z0-9_-]+)*)(?::(?<port>[0-9]*))?(?:[/?#]|\\\\z)\") | select((.port // \"\") == \"\" or ((.port | test(\"\\\\A[1-9][0-9]{0,4}\\\\z\")) and (.port | tonumber) <= 65535)) | .host |= ascii_downcase] | .[0]; site | if . == null then \"\" else .host end"
+      },
+      "llm_config": null,
+      "retry": false,
+      "component_plugin_name": "NodesPlugin",
+      "component_plugin_version": "26.1.0"
+    },
     "write_address": {
       "component_type": "ApiNode",
       "id": "write_address",
@@ -2339,7 +2488,7 @@
         "tool": "objects_update",
         "input": {
           "objectId": "{{ postArtifactId }}",
-          "data": "{# pyagentspec-input-hint: {{ addressPatch }} #}{% if ('wordpressPublishedUrl' in addressPatch and addressPatch['wordpressPublishedUrl']) and ('wordpressPublishedExternalId' in addressPatch and addressPatch['wordpressPublishedExternalId']) and ('wordpressPublishedRevisionId' in addressPatch and addressPatch['wordpressPublishedRevisionId']) %}{{ addressPatch | tojson }}{% else %}{}{% endif %}"
+          "data": "{# pyagentspec-input-hint: {{ addressPatch }} {{ siteUrl }} {{ siteName }} #}{% if ('wordpressPublishedUrl' in addressPatch and addressPatch['wordpressPublishedUrl']) and ('wordpressPublishedExternalId' in addressPatch and addressPatch['wordpressPublishedExternalId']) and ('wordpressPublishedRevisionId' in addressPatch and addressPatch['wordpressPublishedRevisionId']) %}{\"wordpressPublishedUrl\": {{ addressPatch['wordpressPublishedUrl'] | tojson }}, \"wordpressPublishedExternalId\": {{ addressPatch['wordpressPublishedExternalId'] | tojson }}, \"wordpressPublishedRevisionId\": {{ addressPatch['wordpressPublishedRevisionId'] | tojson }}, \"wordpressPublishedSiteUrl\": {{ siteUrl | tojson }}, \"wordpressPublishedSiteName\": {{ siteName | tojson }}}{% else %}{}{% endif %}"
         },
         "agent_run_id": "{{ cinatra_run_id }}"
       },
@@ -2351,6 +2500,16 @@
         {
           "title": "addressPatch",
           "type": "object"
+        },
+        {
+          "title": "siteUrl",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "title": "siteName",
+          "type": "string",
+          "default": ""
         },
         {
           "title": "cinatra_run_id",
@@ -2374,13 +2533,13 @@
           "requiresApproval": false,
           "publishes": false,
           "packageName": "@cinatra-ai/blog-wordpress-publish-agent",
-          "description": "THE WRITE-BACK, and the only road it takes: objects_update merges the patch into the SAME artifact row's data (objects.data) \u2014 never a side channel, never a new artifact, never a blog record. The merge is shallow at the top level, which is why the address keys are flat and destination-prefixed: a second destination's write cannot clobber this one. The leaf writes the patch only when each of the three address members is present and non-empty; in every other case (the empty patch of a run that published nothing) it renders {}, which merges nothing. The patch travels under the key data as JSON TEXT encoding an object, because the runtime renders every leaf of an ApiNode's data as a string; the application's objects_update seam parses that text into the object it merges, and an installation without that seam fails the write loudly rather than merging nothing.",
+          "description": "THE WRITE-BACK, and the only road it takes: objects_update merges the patch into the SAME artifact row's data (objects.data) \u2014 never a side channel, never a new artifact, never a blog record. The merge is shallow at the top level, which is why the address keys are flat and destination-prefixed: a second destination's write cannot clobber this one. The leaf writes only when each of the three address members of the patch is present and non-empty: those three, and the address and the name of the site as published_site read them from the address of the post. A site that could not be read is written as the empty string, so no site of an earlier publish stays beside the new address; in every other case (the empty patch of a run that published nothing) it renders {}, which merges nothing. The patch travels under the key data as JSON TEXT encoding an object, because the runtime renders every leaf of an ApiNode's data as a string; the application's objects_update seam parses that text into the object it merges, and an installation without that seam fails the write loudly rather than merging nothing.",
           "addressPatchKeys": [
             "wordpressPublishedUrl",
             "wordpressPublishedExternalId",
             "wordpressPublishedRevisionId"
           ],
-          "addressPatchRule": "The patch's key space is closed to those keys. objects_update merges every top-level key it is given straight onto the artifact's own data, so a key outside this list would land on the artifact; a patch with an empty or missing member renders as {}, which merges nothing. A runtime allowlist needs a deterministic write-back seam on the host side; until there is one, this declaration plus the orchestration recipe is the contract, and the pack's own suite asserts both."
+          "addressPatchRule": "The patch's key space is closed to those keys. objects_update merges every top-level key it is given straight onto the artifact's own data, so a key outside this list would land on the artifact; a patch with an empty or missing member renders as {}, which merges nothing. The leaf names every key it writes, so no other key of the patch travels. It adds the two site keys that published_site reads, wordpressPublishedSiteUrl and wordpressPublishedSiteName; they are no part of the patch."
         }
       }
     },

@@ -127,7 +127,7 @@ test("the address is written back onto the SAME artifact, through the host's wri
   // member is non-empty, and `{}` otherwise. The hint keeps `addressPatch`
   // visible to the runtime's placeholder inference.
   expect(write.data.input.data).toBe(
-    "{# pyagentspec-input-hint: {{ addressPatch }} #}{% if ('wordpressPublishedUrl' in addressPatch and addressPatch['wordpressPublishedUrl']) and ('wordpressPublishedExternalId' in addressPatch and addressPatch['wordpressPublishedExternalId']) and ('wordpressPublishedRevisionId' in addressPatch and addressPatch['wordpressPublishedRevisionId']) %}{{ addressPatch | tojson }}{% else %}{}{% endif %}",
+    "{# pyagentspec-input-hint: {{ addressPatch }} {{ siteUrl }} {{ siteName }} #}{% if ('wordpressPublishedUrl' in addressPatch and addressPatch['wordpressPublishedUrl']) and ('wordpressPublishedExternalId' in addressPatch and addressPatch['wordpressPublishedExternalId']) and ('wordpressPublishedRevisionId' in addressPatch and addressPatch['wordpressPublishedRevisionId']) %}{\"wordpressPublishedUrl\": {{ addressPatch['wordpressPublishedUrl'] | tojson }}, \"wordpressPublishedExternalId\": {{ addressPatch['wordpressPublishedExternalId'] | tojson }}, \"wordpressPublishedRevisionId\": {{ addressPatch['wordpressPublishedRevisionId'] | tojson }}, \"wordpressPublishedSiteUrl\": {{ siteUrl | tojson }}, \"wordpressPublishedSiteName\": {{ siteName | tojson }}}{% else %}{}{% endif %}",
   );
   expect(
     write.metadata.cinatra.riskClass,
@@ -433,20 +433,17 @@ test("the patch's key space is declared closed, not only described", () => {
   );
 });
 
-test("the write-back leaf hands the patch over as JSON text of exactly the three declared members", () => {
+test("the write-back leaf writes the three members of the patch and the two values of the site, each named, and nothing else", () => {
   const write = passthroughNodes().get("objects_update");
   // A template comment renders to nothing, so what the leaf renders is the rest.
-  const rest = write.data.input.data
-    .replace(/\{#[\s\S]*?#\}/g, "")
-    .replace(/^\{% if [^%]* %\}(\{\{ addressPatch \| tojson \}\})\{% else %\}\{\}\{% endif %\}$/, "$1");
-  expect(rest).toBe("{{ addressPatch | tojson }}");
-  const full =
-    '{"wordpressPublishedExternalId": "42", "wordpressPublishedRevisionId": "rev-1", "wordpressPublishedUrl": "https://blog.example.com/hello-world/"}';
-  const parsed = JSON.parse(rest.replace("{{ addressPatch | tojson }}", full));
-  expect(parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)).toBe(true);
-  expect(Object.keys(parsed).sort()).toEqual([...ADDRESS_KEYS].sort());
-  expect(Object.keys(parsed).sort()).toEqual(
-    [...write.metadata.cinatra.addressPatchKeys].sort(),
-  );
-  expect(JSON.parse(rest.replace("{{ addressPatch | tojson }}", "{}"))).toEqual({});
+  const leaf = write.data.input.data.replace(/\{#[\s\S]*?#\}/g, "");
+  const written = leaf.match(/^\{% if [^%]* %\}(\{[^%]*\})\{% else %\}\{\}\{% endif %\}$/)[1];
+  const slots = {
+    ...Object.fromEntries(ADDRESS_KEYS.map((key) => [key, `addressPatch['${key}']`])),
+    wordpressPublishedSiteUrl: "siteUrl",
+    wordpressPublishedSiteName: "siteName",
+  };
+  // Every value is written as JSON, so a value can never add a key.
+  expect(JSON.parse(written.replace(/\{\{ ([^{}|]*) \| tojson \}\}/g, (_, slot) => JSON.stringify(slot)))).toEqual(slots);
+  expect(write.metadata.cinatra.addressPatchKeys, "the site is no part of the model's patch").toEqual(ADDRESS_KEYS);
 });

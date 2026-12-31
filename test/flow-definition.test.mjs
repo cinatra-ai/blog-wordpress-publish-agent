@@ -77,6 +77,8 @@ test("the flow has exactly these steps", () => {
     "refuse_draft_unconfirmed": "ApiNode",
     "draft_unconfirmed": "OutputMessageNode",
     "publish": "ApiNode",
+    "published_site_wrap": "PluginTemplateNode",
+    "published_site": "PluginExtractNode",
     "write_address": "ApiNode",
     "end": "EndNode"
   });
@@ -201,7 +203,7 @@ const TOOL_CALLS = {
     "tool": "objects_update",
     "input": {
       "objectId": "{{ postArtifactId }}",
-      "data": "{# pyagentspec-input-hint: {{ addressPatch }} #}{% if ('wordpressPublishedUrl' in addressPatch and addressPatch['wordpressPublishedUrl']) and ('wordpressPublishedExternalId' in addressPatch and addressPatch['wordpressPublishedExternalId']) and ('wordpressPublishedRevisionId' in addressPatch and addressPatch['wordpressPublishedRevisionId']) %}{{ addressPatch | tojson }}{% else %}{}{% endif %}"
+      "data": "{# pyagentspec-input-hint: {{ addressPatch }} {{ siteUrl }} {{ siteName }} #}{% if ('wordpressPublishedUrl' in addressPatch and addressPatch['wordpressPublishedUrl']) and ('wordpressPublishedExternalId' in addressPatch and addressPatch['wordpressPublishedExternalId']) and ('wordpressPublishedRevisionId' in addressPatch and addressPatch['wordpressPublishedRevisionId']) %}{\"wordpressPublishedUrl\": {{ addressPatch['wordpressPublishedUrl'] | tojson }}, \"wordpressPublishedExternalId\": {{ addressPatch['wordpressPublishedExternalId'] | tojson }}, \"wordpressPublishedRevisionId\": {{ addressPatch['wordpressPublishedRevisionId'] | tojson }}, \"wordpressPublishedSiteUrl\": {{ siteUrl | tojson }}, \"wordpressPublishedSiteName\": {{ siteName | tojson }}}{% else %}{}{% endif %}"
     },
     "agent_run_id": "{{ cinatra_run_id }}"
   }
@@ -588,7 +590,9 @@ test("the steps run in this order and hand on these values", () => {
     "post_title > title_branch",
     "post_title_wrap > post_title",
     "post_under_review_missing > end",
-    "publish > write_address",
+    "publish > published_site_wrap",
+    "published_site > write_address",
+    "published_site_wrap > published_site",
     "read_post_record > review_answer_wrap",
     "read_post_text > post_title_wrap",
     "refuse_draft_not_created > draft_not_created",
@@ -631,6 +635,7 @@ test("the steps run in this order and hand on these values", () => {
     "post_title.title > publish.postTitle",
     "post_title.title > title_branch.title",
     "post_title_wrap.output > post_title.text",
+    "publish.addressPatch > published_site_wrap.addressPatch",
     "publish.addressPatch > write_address.addressPatch",
     "publish.addressWritten > end.addressWritten",
     "publish.approved > end.approved",
@@ -639,6 +644,9 @@ test("the steps run in this order and hand on these values", () => {
     "publish.publishedExternalId > end.publishedExternalId",
     "publish.publishedUrl > end.publishedUrl",
     "publish.summary > end.summary",
+    "published_site.siteName > write_address.siteName",
+    "published_site.siteUrl > write_address.siteUrl",
+    "published_site_wrap.output > published_site.text",
     "read_post_record.artifact > review_answer_wrap.postRecord",
     "read_post_text.artifactId > publish.postArtifactId",
     "read_post_text.artifactId > write_address.postArtifactId",

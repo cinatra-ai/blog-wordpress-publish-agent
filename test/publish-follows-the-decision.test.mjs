@@ -79,6 +79,8 @@ const DRAFT_WRAP = "draft_check_wrap";
 const DRAFT_CHECK = "draft_check";
 const DRAFT_BRANCH = "draft_branch";
 const PUBLISH = "publish";
+const SITE_WRAP = "published_site_wrap";
+const SITE = "published_site";
 const WRITE_BACK = "write_address";
 const END = "end";
 const CHAIN = [
@@ -99,6 +101,8 @@ const CHAIN = [
   DRAFT_CHECK,
   DRAFT_BRANCH,
   PUBLISH,
+  SITE_WRAP,
+  SITE,
   WRITE_BACK,
   END,
 ];
@@ -259,8 +263,10 @@ test("the publish step is reached only from the draft branch behind the flow's c
   expect(into(TITLE_WRAP).map((e) => e.from)).toEqual([READ_TEXT]);
   expect(outOf(WRITE_HTML).map((e) => e.to)).toEqual([CREATE]);
   expect(outOf(CREATE).map((e) => e.to)).toEqual([DRAFT_WRAP]);
-  expect(outOf(PUBLISH).map((e) => e.to)).toEqual([WRITE_BACK]);
-  expect(into(WRITE_BACK).map((e) => e.from), "the write-back follows only the publish step").toEqual([PUBLISH]);
+  expect(outOf(PUBLISH).map((e) => e.to)).toEqual([SITE_WRAP]);
+  expect(into(SITE_WRAP).map((e) => e.from), "the site is read only behind the publish step").toEqual([PUBLISH]);
+  expect(into(SITE).map((e) => e.from)).toEqual([SITE_WRAP]);
+  expect(into(WRITE_BACK).map((e) => e.from), "the write-back follows only the reading of the site").toEqual([SITE]);
   expect(apiSteps().filter(([, c]) => isModelStep(c)).map(([id]) => id).sort()).toEqual([CREATE, PUBLISH, WRITE_HTML].sort());
   expect(steps[WRITE_HTML].metadata?.cinatra?.riskClass).toBe("read_only");
   expect(steps[WRITE_HTML].metadata?.cinatra?.publishes).toBe(false);
@@ -412,7 +418,9 @@ test("without the person's decision on the second card the post is created as a 
     .map(([id]) => id);
   expect(setsPublish, "only the publish step sets the status that publishes").toEqual([PUBLISH]);
   // Every way to the public address and its write-back passes the publish step.
-  expect(into(WRITE_BACK).map((e) => e.from)).toEqual([PUBLISH]);
+  expect(into(WRITE_BACK).map((e) => e.from)).toEqual([SITE]);
+  expect(into(SITE).map((e) => e.from)).toEqual([SITE_WRAP]);
+  expect(into(SITE_WRAP).map((e) => e.from)).toEqual([PUBLISH]);
   expect(into(PUBLISH).map((e) => e.from)).toEqual([DRAFT_BRANCH]);
   // The second card shows the draft the step makes public.
   expect(publish.metadata.cinatra.publishRows.map((r) => r.input)).toEqual(["draftPostId", "draftAddress", "declineNote"]);
@@ -454,5 +462,5 @@ test("the second card says what Do not publish leaves on the site, because the a
   expect(steps[DRAFT_CHECK].output_values.declineNote).toMatch(/stays on the site as a draft/);
   expect(steps[DRAFT_CHECK].output_values.declineNote).toMatch(/Running this agent again creates a second draft/);
   // No step follows a decline: the only edges out of the publish step go to the write-back.
-  expect(outOf(PUBLISH).map((e) => e.to)).toEqual([WRITE_BACK]);
+  expect(outOf(PUBLISH).map((e) => e.to)).toEqual([SITE_WRAP]);
 });
