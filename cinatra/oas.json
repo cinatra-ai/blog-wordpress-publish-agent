@@ -2443,7 +2443,7 @@
         "cinatra": {
           "riskClass": "read_only",
           "requiresApproval": false,
-          "description": "Reads the site a post went to from the address the site returned for it (wordpressPublishedUrl) and from nothing else: siteUrl is its scheme, host and port, siteName its host. A path is left out, so sites under different paths of one host read the same. Both are the empty string when the address is not http or https, has no plain host or port, or holds an at-sign anywhere (plain, wide or small, also percent-encoded), because an at-sign can belong to a login. A program error leaves both at the empty string, so the write-back of the address goes on without a site."
+          "description": "Reads the site a post went to from the address the site returned for it (wordpressPublishedUrl) and from nothing else: siteUrl is its scheme, host and port, siteName its host. A path is left out, so sites under different paths of one host read the same. A host is accepted when it is one or more labels of ASCII letters, digits, hyphens and underscores, joined by single dots (an international host in its punycode form included), and a port when it is missing, empty or 1 to 65535 without a leading zero. Both are the empty string for any other host or port, when the address does not begin with http:// or https:// in small letters, or when it holds an at-sign anywhere (plain, wide or small, also percent-encoded), an encoded percent sign or a percent sign that starts no escape, because an at-sign can belong to a login and the last two can hide one. A program error leaves both at the empty string, so the write-back of the address goes on without a site."
         }
       },
       "inputs": [
@@ -2470,8 +2470,8 @@
       "input_mapping": {},
       "output_mapping": {},
       "output_values": {
-        "siteUrl": "def site: [.patch | if type == \"object\" then .wordpressPublishedUrl else null end | select(type == \"string\") | select(test(\"[@\uff20\ufe6b]|%(25)*(40|EF%(25)*(BC%(25)*A0|B9%(25)*AB))\"; \"i\") | not) | capture(\"\\\\A(?<scheme>https?)://(?<host>[\\\\p{L}\\\\p{M}\\\\p{N}._-]+)(?<port>:[0-9]+)?(?:[/?#]|\\\\z)\") | .host |= ascii_downcase] | .[0]; site | if . == null then \"\" else .scheme + \"://\" + .host + (.port // \"\") end",
-        "siteName": "def site: [.patch | if type == \"object\" then .wordpressPublishedUrl else null end | select(type == \"string\") | select(test(\"[@\uff20\ufe6b]|%(25)*(40|EF%(25)*(BC%(25)*A0|B9%(25)*AB))\"; \"i\") | not) | capture(\"\\\\A(?<scheme>https?)://(?<host>[\\\\p{L}\\\\p{M}\\\\p{N}._-]+)(?<port>:[0-9]+)?(?:[/?#]|\\\\z)\") | .host |= ascii_downcase] | .[0]; site | if . == null then \"\" else .host end"
+        "siteUrl": "def site: [.patch | if type == \"object\" then .wordpressPublishedUrl else null end | select(type == \"string\") | select(test(\"[@\uff20\ufe6b]|%(?![0-9A-F]{2})|%25|%40|%EF%BC%A0|%EF%B9%AB\"; \"i\") | not) | capture(\"\\\\A(?<scheme>https?)://(?<host>[A-Za-z0-9_-]+(?:\\\\.[A-Za-z0-9_-]+)*)(?::(?<port>[0-9]*))?(?:[/?#]|\\\\z)\") | select((.port // \"\") == \"\" or ((.port | test(\"\\\\A[1-9][0-9]{0,4}\\\\z\")) and (.port | tonumber) <= 65535)) | .host |= ascii_downcase] | .[0]; site | if . == null then \"\" else .scheme + \"://\" + .host + (if (.port // \"\") == \"\" then \"\" else \":\" + .port end) end",
+        "siteName": "def site: [.patch | if type == \"object\" then .wordpressPublishedUrl else null end | select(type == \"string\") | select(test(\"[@\uff20\ufe6b]|%(?![0-9A-F]{2})|%25|%40|%EF%BC%A0|%EF%B9%AB\"; \"i\") | not) | capture(\"\\\\A(?<scheme>https?)://(?<host>[A-Za-z0-9_-]+(?:\\\\.[A-Za-z0-9_-]+)*)(?::(?<port>[0-9]*))?(?:[/?#]|\\\\z)\") | select((.port // \"\") == \"\" or ((.port | test(\"\\\\A[1-9][0-9]{0,4}\\\\z\")) and (.port | tonumber) <= 65535)) | .host |= ascii_downcase] | .[0]; site | if . == null then \"\" else .host end"
       },
       "llm_config": null,
       "retry": false,

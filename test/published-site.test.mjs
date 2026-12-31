@@ -16,8 +16,8 @@ const wrap = node("published_site_wrap");
 const step = node("published_site");
 
 /** What the two steps read from `address`, as the runtime runs them. */
-function siteOf(address) {
-  const text = JSON.stringify({ patch: { wordpressPublishedUrl: address } }).replace(/`/g, "\\u0060");
+function siteOf(address, patch = {}, beside = {}) {
+  const text = JSON.stringify({ ...beside, patch: { ...patch, wordpressPublishedUrl: address } }).replace(/`/g, "\\u0060");
   return Object.fromEntries(
     Object.entries(step?.output_values ?? {}).map(([name, program]) => [
       name,
@@ -42,8 +42,15 @@ const SITES = [
   ["a fragment", `https://${HOST}#top`, `https://${HOST}`, HOST],
   ["another address in its query", `https://${HOST}/?to=https://other.example/x`, `https://${HOST}`, HOST],
   ["capitals", "https://Blog.Example.com/A", `https://${HOST}`, HOST],
-  ["an international host", "https://b\u00fccher.example/a", "https://b\u00fccher.example", "b\u00fccher.example"],
-  ["an encoded international host", "https://xn--bcher-kva.example/a", "https://xn--bcher-kva.example", "xn--bcher-kva.example"],
+  ["encoded letters in its path", `https://${HOST}/%E3%81%82%e3%81%84/`, `https://${HOST}`, HOST],
+  ["a host of one label", "http://intranet/a", "http://intranet", "intranet"],
+  ["an IPv4 address", "http://127.0.0.1/a", "http://127.0.0.1", "127.0.0.1"],
+  ["digits, a hyphen and an underscore in its host", "https://my_blog-2.example/a", "https://my_blog-2.example", "my_blog-2.example"],
+  ["the smallest port", `https://${HOST}:1/a`, `https://${HOST}:1`, HOST],
+  ["the largest port", `https://${HOST}:65535/a`, `https://${HOST}:65535`, HOST],
+  ["an empty port", `https://${HOST}:/a`, `https://${HOST}`, HOST],
+  ["an empty port and no path", `https://${HOST}:`, `https://${HOST}`, HOST],
+  ["an international host in punycode", "https://xn--bcher-kva.example/a", "https://xn--bcher-kva.example", "xn--bcher-kva.example"],
 ];
 
 test.each(SITES)("an address with %s names its site", (_label, address, siteUrl, siteName) => {
@@ -65,6 +72,11 @@ const NO_SITE = [
   ["a login with an encoded wide at-sign", `https://${login("12/b", "%EF%BC%A0")}${HOST}/a`],
   ["a login with an encoded small at-sign", `https://${login("12/b", "%ef%b9%ab")}${HOST}/a`],
   ["a login with a twice encoded wide at-sign", `https://${login("12/b", "%25EF%25BC%25A0")}${HOST}/a`],
+  ["a login with an at-sign whose digits are encoded", `https://${login("12/b", "%25%34%30")}${HOST}/a`],
+  ["a login with an at-sign behind a broken escape", `https://${login("12/b", "%%34%30")}${HOST}/a`],
+  ["a login with an at-sign in a broken escape", `https://${login("12/b", "%4%30")}${HOST}/a`],
+  ["an encoded percent sign in its path", `https://${HOST}/100%25/`],
+  ["a percent sign that starts no escape", `https://${HOST}/100%/`],
   ["a login in its path", `https://${HOST}/${login()}x`],
   ["no scheme", `${HOST}/a`],
   ["another scheme", `ftp://${HOST}/a`],
@@ -72,6 +84,26 @@ const NO_SITE = [
   ["a port and no host", "https://:80/a"],
   ["a port that is no number", `https://${HOST}:x/a`],
   ["two ports", `https://${HOST}:1:2/a`],
+  ["the port 0", `https://${HOST}:0/a`],
+  ["a port above 65535", `https://${HOST}:65536/a`],
+  ["a port of six digits", `https://${HOST}:100000/a`],
+  ["a port with a leading zero", `https://${HOST}:080/a`],
+  ["a signed port", `https://${HOST}:+80/a`],
+  ["an international host that is not in punycode", "https://b\u00fccher.example/a"],
+  ["a middle dot in its host", "https://col\u00b7legi.example/a"],
+  ["a joiner in its host", "https://a\u200cb.example/a"],
+  ["wide letters in its host", "https://\uff42log.example/a"],
+  ["an IPv6 address", "https://[::1]/a"],
+  ["a percent sign in its host", "https://blog%2eexample.com/a"],
+  ["an empty label in its host", "https://blog..example.com/a"],
+  ["a dot in front of its host", "https://.example.com/a"],
+  ["a dot behind its host", `https://${HOST}./a`],
+  ["dots alone as its host", "https://../a"],
+  ["a tab in its host", "https://blog\texample.com/a"],
+  ["a line break in its host", "https://blog\nexample.com/a"],
+  ["a line break behind its host", `https://${HOST}\n`],
+  ["a null character in its host", "https://blog\0example.com/a"],
+  ["a wide blank in its host", "https://blog\u3000example.com/a"],
   ["a blank in its host", "https://blog example.com/a"],
   ["a backslash behind its host", `https://${HOST}\\a`],
   ["a quote behind its host", `https://${HOST}"}/a`],
@@ -88,9 +120,27 @@ test("a patch that holds no text as its address names no site", () => {
   for (const address of [undefined, null, 42, {}, []]) expect(siteOf(address)).toEqual({ siteUrl: "", siteName: "" });
 });
 
+// Values that name another site, under every name a reading could take them from.
+const OTHER = "https://other.example";
+const COMPETING = Object.fromEntries(
+  ["siteUrl", "siteName", "url", "host", "publishedUrl", "draftAddress", "wordpressPublishedSiteUrl", "wordpressPublishedSiteName", "wordpressPublishedExternalId", "wordpressPublishedRevisionId"]
+    .map((name) => [name, OTHER]),
+);
+
+test("the published address wins over every other value that names a site", () => {
+  const beside = { ...COMPETING, wordpressPublishedUrl: OTHER };
+  expect(siteOf(`https://${HOST}/a`, COMPETING, beside)).toEqual({ siteUrl: `https://${HOST}`, siteName: HOST });
+  for (const address of [undefined, null, 42, "", "not an address", `https://${login()}${HOST}/a`]) {
+    expect(siteOf(address, COMPETING, beside), "no other value stands in for an address that names no site").toEqual({ siteUrl: "", siteName: "" });
+  }
+});
+
 test("the site is read from the published address only, and a reading that fails leaves it empty", () => {
   expect(wrap?.inputs.map((input) => input.title)).toEqual(["addressPatch"]);
   expect(wrap.template).toBe("{\"patch\": {{ addressPatch | tojson | replace('`', '\\\\u0060') }}}");
   expect(step.outputs.map((output) => [output.title, output.default])).toEqual([["siteUrl", ""], ["siteName", ""]]);
-  expect(Object.values(step.output_values).join(" ").match(/wordpressPublished\w+/g)).toEqual(["wordpressPublishedUrl", "wordpressPublishedUrl"]);
+  for (const program of Object.values(step.output_values)) {
+    expect(program.startsWith('def site: [.patch | if type == "object" then .wordpressPublishedUrl else null end | select(type == "string") | '), "each program takes one value from the text").toBe(true);
+    expect(program.match(/\.patch|wordpressPublished\w*/g)).toEqual([".patch", "wordpressPublishedUrl"]);
+  }
 });
