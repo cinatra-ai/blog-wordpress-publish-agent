@@ -330,8 +330,8 @@ test("a cut-short read is never published as the pinned revision", () => {
 // section heading, and a rule that wants a heading would publish nothing. So
 // the read step answers the title as plain text (the record's own title, else
 // a leading `# ` heading, never a `## ` one), and both publishing steps take it
-// from there and from nowhere else. No row repeats it: the application puts the
-// approved post on the card (cinatra-ai/cinatra#7511).
+// from there and from nowhere else. No row repeats it: both cards show the
+// approved post itself, as an item (cinatra-ai/cinatra#7458, cinatra-ai/cinatra#7511).
 test("the page's title is the title the title step answers, and neither publish card repeats it in a row", () => {
   expect((bridgeNode().metadata.cinatra.publishRows ?? []).map((r) => r.input), "the second card has no title row").not.toContain("postTitle");
   expect(
@@ -356,7 +356,7 @@ test("the page's title is the title the title step answers, and neither publish 
     dataEdge("read_post_text", "text", "create_draft", "postText"),
     "the draft step takes no copy of the words",
   ).toBeFalsy();
-  expect(cardInputs, "the first card has no row of this pack").toEqual([]);
+  expect(cardInputs, "the first card shows the approved post and nothing else").toEqual(["approvedPost"]);
   expect(
     dataEdge("write_post_html", "postHtml", "create_draft", "postHtml"),
     "the HTML the step sends is the HTML step's answer",
@@ -368,7 +368,7 @@ test("the page's title is the title the title step answers, and neither publish 
   // The step is given no record of the artifact: only the title.
   expect(recipe).not.toMatch(/postArtifact\b(?!Id)/);
   expect(publish.data.user).not.toMatch(/postArtifact\b(?!Id)/);
-  expect(titles(publish.inputs).sort()).toEqual(["instanceId", "postHtml", "postTitle", "truncated"].sort());
+  expect(titles(publish.inputs).sort()).toEqual(["approvedPost", "instanceId", "postHtml", "postTitle", "truncated"].sort());
 });
 
 test("the record read after the review reaches only the check of the review's answer, never the publishing step (red: a record feeding the publish)", () => {
@@ -392,7 +392,10 @@ test("the record read after the review reaches only the check of the review's an
     const intoStep = (oas.data_flow_connections ?? [])
       .filter((e) => refOf(e.destination_node) === step)
       .map((e) => refOf(e.source_node));
-    for (const src of intoStep) expect(["start", "read_post_text", "post_title", "write_post_html", "create_draft", "draft_check"], src).toContain(src);
+    for (const src of intoStep) expect(["start", "read_post_text", "post_title", "write_post_html", "create_draft", "draft_check", "review_answer_check"], src).toContain(src);
+    // The check also answers the record's title. Only the approved item goes from it to a publishing step.
+    const fromCheck = (oas.data_flow_connections ?? []).filter((e) => refOf(e.source_node) === "review_answer_check" && refOf(e.destination_node) === step);
+    expect(fromCheck.map((e) => e.source_output)).toEqual(["approvedPost"]);
   }
 });
 

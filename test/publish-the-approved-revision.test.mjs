@@ -38,8 +38,8 @@
 // where the application shows its card, or at the run_refuse step of a refused
 // review, which fails the run (or, when a case makes that call answer success,
 // at the closing message behind it). The model steps are not run: what each is given is what its card shows
-// and what it sends. The post is created as a draft behind the FIRST card (create_draft, which has no row
-// of this pack); the trace answers that step with a stand-in draft and goes on to the SECOND card, in front of
+// and what it sends. The post is created as a draft behind the FIRST card (create_draft, which shows
+// the approved post); the trace answers that step with a stand-in draft and goes on to the SECOND card, in front of
 // the publishing step that makes the draft public (cinatra-ai/cinatra#6394).
 
 import { execFileSync } from "node:child_process";
@@ -416,7 +416,9 @@ test("after Regenerate and an approval of the successor, the read, the draft's H
   expect(run.reads, "the record before the review, then behind it the record and, after the check, the words, each once").toEqual(
     APPROVED_READS(SUCCESSOR),
   );
-  expect(run.draftCard, "the pack draws no row of its own on the first card").toEqual({});
+  const approved = [{ artifactId: ARTIFACT, representationRevisionId: SUCCESSOR }];
+  expect(run.draftCard, "the first card shows the approved revision").toEqual({ Post: approved });
+  expect(run.card.Post, "the second card shows the same revision").toEqual(approved);
   expect(Object.hasOwn(run.draftInputs, "postText"), "the draft step is given no copy of the words").toBe(false);
   expect(Object.hasOwn(run.publishInputs, "postText"), "the publishing step is given no copy of the words").toBe(false);
   expect(run.draftInputs.postHtml, "the body that goes out is the HTML of the successor's words").toBe(HTML_OF(WORDS[SUCCESSOR]));
@@ -1046,8 +1048,11 @@ test("the publishing step and the write-back take the approved artifact and revi
   expect(into(HTML_STEP, "postText"), "the HTML step writes the approved words").toEqual([`${READ}.text`]);
   expect(writeTargetSource()).toEqual([`${READ}.artifactId`]);
   const cardInputs = (id) => (node(id).metadata.cinatra.publishRows ?? []).map((r) => r.input);
-  expect(cardInputs(CREATE)).toEqual([]);
-  expect(cardInputs(PUBLISH)).toEqual(["draftPostId", "draftAddress", "declineNote"]);
+  expect(into(CREATE, "approvedPost"), "the item on the first card is the one the review approved").toEqual([`${CHECK}.approvedPost`]);
+  expect(into(PUBLISH, "approvedPost"), "the item on the second card is the one the review approved").toEqual([`${CHECK}.approvedPost`]);
+  for (const id of [CREATE, PUBLISH]) expect(node(id).data.user, `${id} is handed the item its card shows`).toContain("- approvedPost: {{ approvedPost | tojson }}");
+  expect(cardInputs(CREATE)).toEqual(["approvedPost"]);
+  expect(cardInputs(PUBLISH)).toEqual(["approvedPost", "draftPostId", "draftAddress", "declineNote"]);
 });
 
 test("the read is the host's own content read of the approved revision, bound to the post type, behind the check (red: package code, a revision from the start inputs, or a read in front of the check)", () => {
@@ -1098,6 +1103,7 @@ test("a created draft goes on to the second card, which shows the draft the publ
   expect(run.refusal).toBeNull();
   expect(run.steps.slice(-5)).toEqual([CREATE, DRAFT_WRAP, DRAFT_CHECK, DRAFT_BRANCH, PUBLISH]);
   expect(run.card).toEqual({
+    Post: [{ artifactId: ARTIFACT, representationRevisionId: run.publishInputs.postRepresentationRevisionId }],
     "Draft id on the site": DRAFT_CREATED.draftPostId,
     "Draft address": DRAFT_CREATED.draftAddress,
     "If you do not publish": DECLINE_NOTE("501"),
