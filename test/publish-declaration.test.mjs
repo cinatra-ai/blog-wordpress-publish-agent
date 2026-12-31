@@ -538,7 +538,7 @@ test("the strict check refuses the empty object as an address patch", () => {
 
 test("the write step writes the patch only when every declared member is non-empty", () => {
   const leaf = node("write_address").data.input.data;
-  const gate = leaf.match(/\{% if ([^%]*) %\}\{\{ addressPatch \| tojson \}\}\{% else %\}\{\}\{% endif %\}/);
+  const gate = leaf.match(/\{% if ([^%]*) %\}\{"[^%]*\}\{% else %\}\{\}\{% endif %\}$/);
   expect(gate, "the leaf renders the patch under one condition, else {}").not.toBeNull();
   expect(gate[1], "the condition asks each declared member to be present and non-empty").toBe(
     patchMembers()
