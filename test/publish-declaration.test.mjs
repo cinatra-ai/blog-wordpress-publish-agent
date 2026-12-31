@@ -4,7 +4,8 @@
 // The application stops a run directly in front of every step its pack
 // declares with `metadata.cinatra.publishes: true` and shows one publish card
 // that it owns. The card shows the rows the pack declares for that step,
-// `metadata.cinatra.publishRows: [{ label, input }]`, as label over value.
+// `metadata.cinatra.publishRows: [{ label, input }]`, as label over value; a row
+// with `kind: "artifacts"` shows the item itself.
 // So this pack declares its publishing step and the card's rows, and keeps no
 // confirmation of its own: no screen component, no root `hitlScreens`, no pause
 // in the step's prompt. It no longer declares the former screen's id either
@@ -131,18 +132,17 @@ test("no id in the flow takes the host's gate prefix", () => {
   expect(ids.filter((id) => id.startsWith(GATE_PREFIX))).toEqual([]);
 });
 
-test("the publishing step publish declares the rows its card shows, in the form the compiler accepts", () => {
-  const publish = node("publish");
+test.each(["create_draft", "publish"])("the publishing step %s declares the rows its card shows, in the form the compiler accepts", (id) => {
+  const publish = node(id);
   const rows = cinatraOf(publish).publishRows;
   expect(Array.isArray(rows), "publishRows is a list").toBe(true);
   expect(rows.length >= 1 && rows.length <= 4, "one to four rows").toBe(true);
   const inputs = titles(publish.inputs);
   const shown = [];
   for (const row of rows) {
-    expect(Object.keys(row).sort(), "a row has exactly a label and an input").toEqual([
-      "input",
-      "label",
-    ]);
+    expect(Object.keys(row).sort(), "an items row has a kind, a label and an input, a text row a label and an input").toEqual(
+      row.kind === "artifacts" ? ["input", "kind", "label"] : ["input", "label"],
+    );
     expect(typeof row.label).toBe("string");
     expect(row.label.length >= 1 && row.label.length <= 60, "the label is 1 to 60 characters").toBe(
       true,
@@ -153,14 +153,18 @@ test("the publishing step publish declares the rows its card shows, in the form 
     expect(shown, "no input is shown twice").not.toContain(row.input);
     shown.push(row.input);
   }
-  expect(carriersOf("publishRows"), "only the second publishing step carries rows").toEqual(["publish"]);
+  expect(carriersOf("publishRows"), "only the publishing steps carry rows").toEqual(["publish", "create_draft"]);
 });
 
-// The application puts the approved post on the card itself, so no row of the
-// pack repeats its title or its body (cinatra-ai/cinatra#7511).
-test("the first card has no row of the pack; the second shows the draft it makes public, and neither repeats the title or the body of the post", () => {
-  expect(cinatraOf(node("create_draft")).publishRows).toBeUndefined();
+// The declared rows are the card's only rows. Both cards show the approved post
+// itself, as an item (cinatra-ai/cinatra#7458), so no row repeats its title or
+// its body (cinatra-ai/cinatra#7511).
+test("both cards show the approved post as an item; the second also shows the draft it makes public, and neither repeats the title or the body of the post", () => {
+  expect(cinatraOf(node("create_draft")).publishRows).toEqual([
+    { kind: "artifacts", label: "Post", input: "approvedPost" },
+  ]);
   expect(cinatraOf(node("publish")).publishRows).toEqual([
+    { kind: "artifacts", label: "Post", input: "approvedPost" },
     { label: "Draft id on the site", input: "draftPostId" },
     { label: "Draft address", input: "draftAddress" },
     { label: "If you do not publish", input: "declineNote" },
@@ -173,9 +177,9 @@ test("the first card has no row of the pack; the second shows the draft it makes
 // PUBLISH_SURFACED_VALUES_MAX_BYTES). The step takes what it sends and what its
 // rows show, and no copy of the full text.
 test("no publishing step has an input that carries the full text of the post (red: postText, or a data edge from the read of the words, into either step)", () => {
-  expect(titles(node("create_draft").inputs).sort()).toEqual(["instanceId", "postHtml", "postTitle", "truncated"].sort());
+  expect(titles(node("create_draft").inputs).sort()).toEqual(["approvedPost", "instanceId", "postHtml", "postTitle", "truncated"].sort());
   expect(titles(node("publish").inputs).sort()).toEqual(
-    ["declineNote", "draftAddress", "draftPostId", "instanceId", "postArtifactId", "postRepresentationRevisionId", "postTitle"].sort(),
+    ["approvedPost", "declineNote", "draftAddress", "draftPostId", "instanceId", "postArtifactId", "postRepresentationRevisionId", "postTitle"].sort(),
   );
   const fromTheWords = (id) =>
     oas.data_flow_connections

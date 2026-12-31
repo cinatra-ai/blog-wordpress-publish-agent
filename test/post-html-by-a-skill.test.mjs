@@ -5,8 +5,8 @@
 // headings and links as raw symbols. The conversion is agent work, not code:
 // one model step, write_post_html, guided by the skill this package declares
 // (@cinatra-ai/blog-post-html-skill), stands between the read of the approved
-// words and the first publish card. That card shows the approved post, placed
-// there by the application, and no row of this pack (cinatra-ai/cinatra#7511);
+// words and the first publish card. That card shows the approved post as an
+// item and nothing else (cinatra-ai/cinatra#7458, cinatra-ai/cinatra#7511);
 // the draft step behind it (create_draft) sends exactly the step's answer;
 // the post is created as a draft, and the publishing step behind the second
 // card only makes that draft public (cinatra-ai/cinatra#6394), so it sends no
@@ -130,8 +130,8 @@ test("the HTML step takes the approved words and answers postHtml, and its promp
   expect(s.data.system).toMatch(/never change, add, remove or reorder a word of `postText`/);
 });
 
-test("the draft step draws no row of its own and is given the HTML step's answer (red: a title or HTML row on the first card, or another source of the HTML)", () => {
-  expect(node(CREATE).metadata.cinatra.publishRows).toBeUndefined();
+test("the draft step's card shows the approved post only, and the step is given the HTML step's answer (red: a title or HTML row on the first card, or another source of the HTML)", () => {
+  expect((node(CREATE).metadata.cinatra.publishRows ?? []).map((r) => r.input)).toEqual(["approvedPost"]);
   expect(into(CREATE, "postHtml")).toEqual([`${HTML_STEP}.postHtml`]);
   expect(into(PUBLISH, "postHtml"), "the publishing step sends no body").toEqual([]);
 });

@@ -423,7 +423,7 @@ test("without the person's decision on the second card the post is created as a 
   expect(into(SITE_WRAP).map((e) => e.from)).toEqual([PUBLISH]);
   expect(into(PUBLISH).map((e) => e.from)).toEqual([DRAFT_BRANCH]);
   // The second card shows the draft the step makes public.
-  expect(publish.metadata.cinatra.publishRows.map((r) => r.input)).toEqual(["draftPostId", "draftAddress", "declineNote"]);
+  expect(publish.metadata.cinatra.publishRows.map((r) => r.input)).toEqual(["approvedPost", "draftPostId", "draftAddress", "declineNote"]);
 });
 
 // The site's answer is checked by the flow, not by the model's own verdict
@@ -456,8 +456,8 @@ test("the draft step's recipe reports the site's status exactly and never accept
 
 test("the second card says what Do not publish leaves on the site, because the application gives the flow no step after a declined card (red: no such row, or a row fed by the model step)", () => {
   const rows = publish.metadata.cinatra.publishRows;
-  expect(rows.length).toBe(3);
-  expect(rows[2]).toEqual({ label: "If you do not publish", input: "declineNote" });
+  expect(rows.length).toBe(4);
+  expect(rows[3]).toEqual({ label: "If you do not publish", input: "declineNote" });
   expect(dataInto(PUBLISH).filter((e) => e.endsWith("->declineNote"))).toEqual([`${DRAFT_CHECK}.declineNote->declineNote`]);
   expect(steps[DRAFT_CHECK].output_values.declineNote).toMatch(/stays on the site as a draft/);
   expect(steps[DRAFT_CHECK].output_values.declineNote).toMatch(/Running this agent again creates a second draft/);
