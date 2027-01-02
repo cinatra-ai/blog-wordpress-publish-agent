@@ -1,0 +1,112 @@
+{
+  "start": {
+    "postArtifactId": "example-post",
+    "postRepresentationRevisionId": "example-revision-1",
+    "instanceId": "example-site"
+  },
+  "answers": [
+    "{\"approved\": true, \"review\": {\"envelopeVersion\": 1, \"decision\": \"approved\", \"targets\": [{\"artifactId\": \"example-post\", \"representationRevisionId\": \"example-revision-1\"}]}}",
+    "Allow.",
+    "Allow."
+  ],
+  "steps": {
+    "gather_review_target": {
+      "tool": "artifacts_get",
+      "answer": {
+        "reviewTargets": "[{\"artifactId\": \"example-post\", \"representationRevisionId\": \"example-revision-1\"}]"
+      }
+    },
+    "read_post_record": {
+      "tool": "artifacts_get",
+      "answer": {
+        "artifact": { "artifactId": "example-post", "title": "Summer opening hours" }
+      }
+    },
+    "read_post_text": {
+      "tool": "artifact_content_read",
+      "answer": {
+        "artifactId": "example-post",
+        "representationRevisionId": "example-revision-1",
+        "text": "We're open from nine.\n\nWe close at six & reopen at eight.",
+        "truncated": false
+      }
+    },
+    "write_post_html": {
+      "answer": {
+        "postHtml": "<p>We're open from nine.</p>\n<p>We close at six &amp; reopen at eight.</p>"
+      }
+    },
+    "create_draft": {
+      "answer": {
+        "draftStatus": "draft",
+        "draftPostId": "42",
+        "draftAddress": "https://site.example.com/?p=42",
+        "summary": "The draft is on the site."
+      },
+      "calls": [
+        {
+          "tool": "wordpress_site_tool_write",
+          "input": {
+            "instanceId": "{{ instanceId }}",
+            "toolName": "ewpa/create-post",
+            "args": { "title": "{{ postTitle }}", "content": "{{ postHtml }}", "status": "draft" }
+          }
+        }
+      ]
+    },
+    "publish": {
+      "answer": {
+        "postArtifactId": "example-post",
+        "postRepresentationRevisionId": "example-revision-1",
+        "publishedUrl": "https://site.example.com/summer-opening-hours",
+        "publishedExternalId": "42",
+        "addressPatch": {
+          "wordpressPublishedUrl": "https://site.example.com/summer-opening-hours",
+          "wordpressPublishedExternalId": "42",
+          "wordpressPublishedRevisionId": "example-revision-1"
+        },
+        "addressWritten": true,
+        "approved": true,
+        "summary": "The post is published."
+      },
+      "calls": [
+        {
+          "tool": "wordpress_site_tool_write",
+          "input": {
+            "instanceId": "{{ instanceId }}",
+            "toolName": "ewpa/update-post",
+            "args": { "post_id": "{{ draftPostId }}", "status": "publish" }
+          }
+        }
+      ]
+    },
+    "write_address": {
+      "tool": "objects_update",
+      "answer": { "ok": true, "changeSetId": "example-change" }
+    }
+  },
+  "outsideCalls": [
+    {
+      "step": "create_draft",
+      "tool": "wordpress_site_tool_write",
+      "input": {
+        "instanceId": "example-site",
+        "toolName": "ewpa/create-post",
+        "args": {
+          "title": "Summer opening hours",
+          "content": "<p>We're open from nine.</p>\n<p>We close at six &amp; reopen at eight.</p>",
+          "status": "draft"
+        }
+      }
+    },
+    {
+      "step": "publish",
+      "tool": "wordpress_site_tool_write",
+      "input": {
+        "instanceId": "example-site",
+        "toolName": "ewpa/update-post",
+        "args": { "post_id": "42", "status": "publish" }
+      }
+    }
+  ]
+}
